@@ -68,6 +68,9 @@ func (c *Client) Consume(ctx context.Context, address string) (*Thing, error) {
 	}
 	req.Header.Set("Accept", td.MediaType+", application/json")
 	if c.AuthorizeDescription != nil {
+		if u.Scheme != "https" {
+			return nil, errors.New("wot: authenticated description retrieval requires HTTPS")
+		}
 		if err := c.AuthorizeDescription(ctx, req); err != nil {
 			return nil, err
 		}
@@ -189,10 +192,11 @@ func (t *Thing) InvokeAction(ctx context.Context, name string, input any) (any, 
 	if !hasOutput {
 		return nil, nil
 	}
-	if err := a.Get("output", &schema); err != nil {
+	var output td.Object
+	if err := a.Get("output", &output); err != nil {
 		return nil, err
 	}
-	return validatedValue(body, schema)
+	return validatedValue(body, output)
 }
 
 func validatedValue(body []byte, schema td.Object) (any, error) {

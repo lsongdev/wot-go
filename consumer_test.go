@@ -264,3 +264,31 @@ func TestConsumerCancellationAndSnapshot(t *testing.T) {
 		t.Fatalf("cancellation: %v", err)
 	}
 }
+
+func TestActionSeparateSchemas(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, "5")
+	}))
+	defer s.Close()
+	d := parseTD(t, strings.Replace(lamp, `"type":"object","properties":{"text":{"type":"string"}},"required":["text"]},"output":{"type":"boolean"}`, `"type":"integer","minimum":10},"output":{"type":"integer"}`, 1))
+	thing, err := (&Client{}).ConsumeDescription(s.URL+"/", d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := thing.InvokeAction(context.Background(), "speak", 15)
+	if err != nil || v != json.Number("5") {
+		t.Fatalf("output: %v, %v", v, err)
+	}
+}
+
+func TestDescriptionCredentialsRequireTLS(t *testing.T) {
+	var called bool
+	c := &Client{AuthorizeDescription: func(ctx context.Context, r *http.Request) error {
+		called = true
+		return nil
+	}}
+	if _, err := c.Consume(context.Background(), "http://example.org/"); err == nil || called {
+		t.Fatal("cleartext description credentials accepted")
+	}
+}
