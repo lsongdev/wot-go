@@ -12,7 +12,10 @@ smart-home platform, or proprietary device model.
 - HTTP Consumer: JSON property read/write and synchronous action invocation.
 - HTTP Exposer: generated TD and JSON property/action routes.
 - SSE: live property observation and event subscription on both client and server.
-- Planned: discovery, Thing Models and additional bindings.
+- Discovery: HTTP direct and well-known TD retrieval.
+- Directory: in-memory Things API CRUD/list and client.
+- Thing Model: official schema validation and basic template instantiation.
+- Planned: DNS-SD, advanced directory APIs, model inheritance and independent interoperability.
 
 The SDK has one third-party Go dependency (jsonschema/v5). Full WoT
 conformance and independent interoperability testing are still pending.
@@ -91,6 +94,34 @@ ends the stream. No reconnect, replay or initial state is guaranteed; read
 a property explicitly and resynchronize after disconnect. A custom
 HTTPClient timeout also applies to the whole subscription. Use a transport
 with a response-header timeout and a context to bound subscription setup.
+
+## Discovery and directory
+
+Use discovery.Direct or discovery.WellKnown to retrieve a TD. A directory
+can be started with:
+
+```sh
+go run ./examples/directory
+```
+
+Register a TD with an absolute id using directory.Client.Put, or an anonymous
+TD using Post. List, Get, Patch and Delete are also supported. Registration
+does not proxy device traffic: advertise absolute Forms or an explicit base
+and configure a Consumer URL policy for the originating gateway. Directory
+descriptions must not be trusted automatically as authorization to contact
+other hosts.
+
+The example is intentionally loopback-only, without authentication or
+persistence. Production applications must supply TLS and access control.
+DNS-SD, directory discovery descriptors, expiry, pagination, search and
+directory event feeds are not implemented yet.
+
+## Thing Models
+
+The tm package validates models against the pinned REC1.1 schema.
+Model.Instantiate accepts instance metadata, Forms, optional affordance
+pointers and placeholder values, producing a validated TD. It rejects
+unresolved tm:extends and tm:ref rather than silently ignoring them.
 
 ## Validation
 
