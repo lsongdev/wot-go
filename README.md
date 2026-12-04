@@ -10,7 +10,8 @@ smart-home platform, or proprietary device model.
 - Thing Description 1.1: extension-preserving JSON, official REC1.1 schema,
   form defaults, DataSchema and security definition validation.
 - HTTP Consumer: JSON property read/write and synchronous action invocation.
-- Planned: HTTP Exposer, SSE, discovery, Thing Models and additional bindings.
+- HTTP Exposer: generated TD and JSON property/action routes.
+- Planned: SSE, discovery, Thing Models and additional bindings.
 
 The SDK has one third-party Go dependency (jsonschema/v5). Full WoT
 conformance and independent interoperability testing are still pending.
@@ -36,6 +37,29 @@ The consumer follows TD forms instead of hard-coding device endpoints. It
 supports JSON, explicit nosec, and HTTPS basic/bearer with an application
 authorizer. Use Client.ConsumeDescription for an already fetched TD. See
 [design notes](docs/design.md) for network policy and current limitations.
+
+## Expose a Thing
+
+Run the loopback example:
+
+```sh
+go run ./examples/exposer
+```
+
+From another terminal:
+
+```sh
+curl http://127.0.0.1:8080/things/light
+curl http://127.0.0.1:8080/things/light/properties/power
+curl -X PUT -H 'Content-Type: application/json' -d true http://127.0.0.1:8080/things/light/properties/power
+```
+
+Create a TD with explicit security metadata, then call NewExposer,
+AddProperty and AddAction with application handlers. Handler returns an
+http.Handler snapshot for mounting in an existing HTTP server. The SDK
+derives access flags and forms from the registered handlers. The example
+uses nosec on loopback only; authenticated Things require an HTTPS
+public URL and an application authorization callback.
 
 ## Validation
 
