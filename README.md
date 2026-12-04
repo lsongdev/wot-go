@@ -11,6 +11,7 @@ smart-home platform, or proprietary device model.
   form defaults, DataSchema and security definition validation.
 - HTTP Consumer: JSON property read/write and synchronous action invocation.
 - HTTP Exposer: generated TD and JSON property/action routes.
+- ThingSet: one HTTP mount for a gateway's dynamically registered Things.
 - SSE: live property observation and event subscription on both client and server.
 - Discovery: HTTP direct and well-known TD retrieval.
 - Directory: in-memory Things API CRUD/list and client.
@@ -64,6 +65,17 @@ http.Handler snapshot for mounting in an existing HTTP server. The SDK
 derives access flags and forms from the registered handlers. The example
 uses nosec on loopback only; authenticated Things require an HTTPS
 public URL and an application authorization callback.
+
+## Expose a gateway's devices
+
+Create a `NewThingSet("https://gateway.local/things")` and mount it at
+`/things/` without stripping the path. Create one Exposer per device, e.g.
+`https://gateway.local/things/lamp-1` with a stable absolute TD id, then call
+`Register` after adding the handlers. Use `Replace` to change affordances
+without changing device identity and `Unregister` to remove a device by TD id.
+Existing streams end when a Thing is replaced or removed. Each Thing keeps
+its own authorization. See the [gateway integration notes](docs/design.md#gateway-integration)
+for directory registration and mappings for Zigbee and Mi Home.
 
 ## Observe properties and subscribe to events
 
