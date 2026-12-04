@@ -69,3 +69,11 @@ CI tests the minimum Go version and current stable, runs race detection and cove
 ## Official schema and value validation
 
 Pin the unmodified REC1.1 schema and compile it once. ValidateSchema validates the full document against that schema; ValidateStrict adds existing semantic checks. Neither asserts complete conformance. DataSchema.ValidateValue projects only standardized structural keywords into an isolated Draft 7 schema; arbitrary extensions, remote refs, format and content metadata are not evaluated. Input numbers use json.Number. Security scheme definition validation is separate from authentication and authorization. The only dependency is jsonschema/v5, pinned in go.mod and go.sum. See td/schemas/NOTICE.md for provenance.
+
+## HTTP Consumer
+
+The root wot package contains the first concrete runtime: Client.Consume fetches a TD or Client.ConsumeDescription accepts a previously obtained one. Thing holds a private immutable description snapshot. Form selection considers operation, URL scheme, media type, subprotocol, and supported security. The initial binding handles JSON property reads/writes and synchronous action invocation; inputs and outputs are checked against DataSchema. HTTP errors are returned without response bodies. Accepted (202) actions are not treated as completed. There is no automatic retry of another form after sending a request.
+
+Default requests have a 15-second timeout and 4 MiB response limit; redirects are disabled, and form URLs are same-origin with the original TD by default. AllowURL explicitly opts into application-defined endpoint policy, including cross-origin forms. This is not a complete SSRF defense: applications accepting untrusted URLs must enforce address/DNS/dial restrictions using a suitable transport. HTTPS basic/bearer header credentials are supplied by an application callback; no credentials are derived from TD fields. Multiple/combined security schemes, URI variables, non-JSON encodings, asynchronous actions, SSE and MQTT are not supported yet. A successful property write does not prove a physical device reached the target state.
+
+HTTP integration tests use httptest, covering form selection, network policy, request/response validation, authentication, cancellation, and immutable snapshots. External interoperability tests are still required.
