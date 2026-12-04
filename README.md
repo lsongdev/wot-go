@@ -15,7 +15,7 @@ smart-home platform, or proprietary device model.
 - Discovery: HTTP direct and well-known TD retrieval.
 - Directory: in-memory Things API CRUD/list and client.
 - Thing Model: official schema validation and basic template instantiation.
-- Planned: DNS-SD, advanced directory APIs, model inheritance and independent interoperability.
+- Planned: independent interoperability, gateway integration, DNS-SD, advanced directory APIs and model inheritance. See the [roadmap](docs/roadmap.md) for the complete backlog.
 
 The SDK has one third-party Go dependency (jsonschema/v5). Full WoT
 conformance and independent interoperability testing are still pending.

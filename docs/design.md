@@ -10,10 +10,12 @@ or central runtime is mandatory.
 ## Layers
 
 - td: transport-independent JSON model, serialization and validation.
-- Runtime (planned): consumed and exposed Things, property/action/event handlers.
-- Bindings (planned): HTTP first, SSE observations and event subscriptions next.
-  MQTT and CoAP may be added independently.
-- Discovery (planned): direct discovery, directory client, DNS-SD.
+- Runtime: consumed and exposed Things, property/action/event handlers.
+- Bindings: HTTP JSON and live SSE subset implemented; MQTT and CoAP may be
+  added independently.
+- Discovery: HTTP direct and well-known retrieval and directory client/server;
+  DNS-SD remains planned.
+- tm: Thing Model schema validation and basic instantiation.
 - Applications: device mappings, automation, HomeKit and MCP live outside the
   generic SDK.
 
@@ -62,7 +64,7 @@ tests are required before claiming binding compatibility.
 
 ## Form helpers
 
-Resolve default operations according to TD 1.1 without mutating documents. HTTP method and content type helpers are available before a runtime is implemented. ResolveHref accepts an explicit base URL and rejects URI templates until template expansion is implemented. The helpers do not execute requests or enforce network policy.
+Resolve default operations according to TD 1.1 without mutating documents. HTTP method and content type helpers are used by the runtime. ResolveHref accepts an explicit base URL and rejects URI templates until template expansion is implemented. The helpers do not execute requests or enforce network policy.
 
 CI tests the minimum Go version and current stable, runs race detection and coverage, and fuzzes TD parsing and round-trip encoding. Official W3C schema validation is now available; official fixture coverage and interoperability tests are still pending.
 
@@ -74,13 +76,13 @@ Pin the unmodified REC1.1 schema and compile it once. ValidateSchema validates t
 
 The root wot package contains the first concrete runtime: Client.Consume fetches a TD or Client.ConsumeDescription accepts a previously obtained one. Thing holds a private immutable description snapshot. Form selection considers operation, URL scheme, media type, subprotocol, and supported security. The initial binding handles JSON property reads/writes and synchronous action invocation; inputs and outputs are checked against DataSchema. HTTP errors are returned without response bodies. Accepted (202) actions are not treated as completed. There is no automatic retry of another form after sending a request.
 
-Default requests have a 15-second timeout and 4 MiB response limit; redirects are disabled, and form URLs are same-origin with the original TD by default. AllowURL explicitly opts into application-defined endpoint policy, including cross-origin forms. This is not a complete SSRF defense: applications accepting untrusted URLs must enforce address/DNS/dial restrictions using a suitable transport. HTTPS basic/bearer header credentials are supplied by an application callback; no credentials are derived from TD fields. Multiple/combined security schemes, URI variables, non-JSON encodings, asynchronous actions, SSE and MQTT are not supported yet. A successful property write does not prove a physical device reached the target state.
+Default requests have a 15-second timeout and 4 MiB response limit; redirects are disabled, and form URLs are same-origin with the original TD by default. AllowURL explicitly opts into application-defined endpoint policy, including cross-origin forms. This is not a complete SSRF defense: applications accepting untrusted URLs must enforce address/DNS/dial restrictions using a suitable transport. HTTPS basic/bearer header credentials are supplied by an application callback; no credentials are derived from TD fields. Multiple/combined security schemes, URI variables, non-JSON encodings, asynchronous actions and MQTT are not supported yet. SSE is described below. A successful property write does not prove a physical device reached the target state.
 
 HTTP integration tests use httptest, covering form selection, network policy, request/response validation, authentication, cancellation, and immutable snapshots. External interoperability tests are still required.
 
 ## HTTP Exposer
 
-NewExposer accepts explicit public URL and TD metadata, including security. AddProperty and AddAction generate forms and derive supported operations from application callbacks. Handler returns a static snapshot suitable for mounting in an existing HTTP server at the public path and its descendants; the server must preserve that path. The device application owns state, locking, hardware operations, TLS termination and authorization. A basic/bearer TD requires a request authorization callback for all routes, including TD retrieval; nosec must be explicit. The SDK does not implement credential storage or authentication policy. The generated JSON subset validates input before invoking handlers, validates output before sending, caps request/response payloads at 4 MiB, and uses 204 for successful writes and actions with no output. Errors do not expose device internals. Route names are restricted to unreserved URI segments. Dynamic registration, events, subscription, URI templates, batch operations and asynchronous actions are deferred. The example listens only on loopback. httptest covers consumer/exposer round trips and direct HTTP error cases; independent interoperability remains pending.
+NewExposer accepts explicit public URL and TD metadata, including security. AddProperty and AddAction generate forms and derive supported operations from application callbacks. Handler returns a static snapshot suitable for mounting in an existing HTTP server at the public path and its descendants; the server must preserve that path. The device application owns state, locking, hardware operations, TLS termination and authorization. A basic/bearer TD requires a request authorization callback for all routes, including TD retrieval; nosec must be explicit. The SDK does not implement credential storage or authentication policy. The generated JSON subset validates input before invoking handlers, validates output before sending, caps request/response payloads at 4 MiB, and uses 204 for successful writes and actions with no output. Errors do not expose device internals. Route names are restricted to unreserved URI segments. Dynamic registration, URI templates, batch operations and asynchronous actions are deferred. Event and subscription support is described below. The example listens only on loopback. httptest covers consumer/exposer round trips and direct HTTP error cases; independent interoperability remains pending.
 
 ## SSE binding
 
@@ -93,3 +95,8 @@ Registration remains static. EnableObservation and AddEvent must run before serv
 Discovery provides direct and well-known HTTP retrieval using the existing Consumer policy. It does not automatically follow links or discover hosts via DNS-SD. The standalone directory package implements the Things API subset: PUT identified TDs, POST anonymous TDs with UUIDs, GET/HEAD, list, JSON Merge Patch and DELETE. IDs are URI path-escaped. Storage is bounded and in-memory (1024 entries, 1 MiB per TD, 16 MiB total); mutation is synchronized, list ordering deterministic, errors use Problem Details. Authentication and TLS are application responsibilities. Registration metadata, expiry, directory self-description, pagination, search and directory events are deferred. Relative Forms need an explicit device base when stored in a directory; the directory is not a reverse proxy.
 
 The tm package embeds the unmodified official REC1.1 TM schema, validates offline and derives TDs from self-contained models with placeholders, instance security and communication metadata, and optional affordances. It does not overwrite existing model constraints or resolve external references. tm:ref and tm:extends are rejected during instantiation, not ignored. Independent standard fixture and interoperability tests are still pending.
+
+## Roadmap
+
+See [roadmap.md](roadmap.md) for the prioritized backlog, remaining specification
+coverage, independent interoperability and downstream gateway integration tasks.
