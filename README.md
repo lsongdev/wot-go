@@ -1,5 +1,38 @@
 # wot-go
 
-A small Go library for the W3C Web of Things (WoT).
+A small, transport-independent Go library for the W3C Web of Things (WoT).
 
-The project starts with Thing Description 1.1 and will add protocol bindings and discovery independently. It is not a smart-home framework.
+The goal is to make existing devices and networks interoperable without requiring a shared broker, smart-home platform, or proprietary device model.
+
+## Status
+
+Initial implementation: Thing Description 1.1 JSON encoding and decoding, extension-preserving objects, affordance inspection and limited structural validation. No external dependencies.
+
+HTTP and SSE bindings, runtime interaction, discovery, Thing Models and full schema validation are not implemented yet.
+
+## Usage
+
+```go
+d := td.New("Example light")
+_ = d.Set("securityDefinitions", map[string]any{
+    "public": map[string]string{"scheme": "nosec"},
+})
+_ = d.Set("security", "public")
+```
+
+Import `github.com/lsongdev/wot-go/td`. Handle errors from Set in real code. The nosec scheme is suitable only when explicitly intended, for example an offline description or trusted local development setup.
+
+```sh
+go run ./examples/td
+go test ./...
+go vet ./...
+```
+
+See [design notes](docs/design.md) for scope and architecture.
+
+## Standards
+
+- [WoT Thing Description 1.1](https://www.w3.org/TR/wot-thing-description11/)
+- [WoT Architecture 1.1](https://www.w3.org/TR/wot-architecture11/)
+- [WoT Discovery](https://www.w3.org/TR/wot-discovery/)
+- [Official TD 1.1 JSON Schema](https://www.w3.org/2022/wot/td-schema/v1.1)
