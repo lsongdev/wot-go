@@ -31,7 +31,7 @@ func (d Description) Validate() error {
 	if err := validateSecurity(d.Object, schemes, true); err != nil {
 		return err
 	}
-	if err := validateForms(d.Object, schemes, false); err != nil {
+	if err := validateForms(d.Object, schemes, false, ""); err != nil {
 		return fmt.Errorf("td: thing: %w", err)
 	}
 	for _, kind := range []Kind{Properties, Actions, Events} {
@@ -40,7 +40,7 @@ func (d Description) Validate() error {
 			return err
 		}
 		for name, a := range affordances {
-			if err := validateForms(a, schemes, true); err != nil {
+			if err := validateForms(a, schemes, true, kind); err != nil {
 				return fmt.Errorf("td: %s.%s: %w", kind, name, err)
 			}
 		}
@@ -101,7 +101,7 @@ func validateSecurity(o Object, schemes map[string]Object, required bool) error 
 	return nil
 }
 
-func validateForms(o Object, schemes map[string]Object, required bool) error {
+func validateForms(o Object, schemes map[string]Object, required bool, kind Kind) error {
 	if _, ok := o["forms"]; !ok && !required {
 		return nil
 	}
@@ -116,6 +116,13 @@ func validateForms(o Object, schemes map[string]Object, required bool) error {
 		href, err := requiredString(form, "href")
 		if err != nil || strings.TrimSpace(href) == "" {
 			return fmt.Errorf("td: forms[%d] requires a nonempty href", i)
+		}
+		f := Form{Object: form}
+		if _, err := f.Operations(kind, o); err != nil {
+			return fmt.Errorf("td: forms[%d]: %w", i, err)
+		}
+		if _, err := f.ContentType(); err != nil {
+			return fmt.Errorf("td: forms[%d]: %w", i, err)
 		}
 		if err := validateSecurity(form, schemes, false); err != nil {
 			return fmt.Errorf("td: forms[%d]: %w", i, err)

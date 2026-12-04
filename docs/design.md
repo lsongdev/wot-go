@@ -33,8 +33,8 @@ Do not infer semantic equivalence from property names.
 
 Parse checks JSON syntax and object shape. Validate performs a limited TD 1.1
 check: version context, title, explicit security definitions and references,
-affordance maps and form href presence. It does not perform complete JSON
-Schema, JSON-LD, URI, data schema, operation, security scheme or protocol
+affordance maps, form href presence, operations by affordance kind and property access, and contentType shape. It does not perform complete JSON
+Schema, JSON-LD, URI, data schema, complete operation, security scheme or protocol
 validation. TD 1.0 compatibility is deferred; the parser can retain other
 documents, but Validate targets 1.1.
 
@@ -59,3 +59,9 @@ responsibility of the application.
 Use Go unit tests, official W3C fixtures and independent implementations
 (Eclipse node-wot and WoT Test Bench) for interoperability. Cross-implementation
 tests are required before claiming binding compatibility.
+
+## Form helpers
+
+Resolve default operations according to TD 1.1 without mutating documents. HTTP method and content type helpers are available before a runtime is implemented. ResolveHref accepts an explicit base URL and rejects URI templates until template expansion is implemented. The helpers do not execute requests or enforce network policy.
+
+CI tests the minimum Go version and current stable, runs race detection and coverage, and fuzzes TD parsing and round-trip encoding. Full W3C JSON Schema and interoperability tests are still pending.

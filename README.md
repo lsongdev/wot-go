@@ -6,7 +6,7 @@ The goal is to make existing devices and networks interoperable without requirin
 
 ## Status
 
-Initial implementation: Thing Description 1.1 JSON encoding and decoding, extension-preserving objects, affordance inspection and limited structural validation. No external dependencies.
+Initial implementation: Thing Description 1.1 JSON encoding and decoding, extension-preserving objects, affordance inspection and limited structural validation. Form operation defaults, HTTP method and content type helpers, and relative href resolution. No external dependencies.
 
 HTTP and SSE bindings, runtime interaction, discovery, Thing Models and full schema validation are not implemented yet.
 
@@ -26,6 +26,19 @@ Import `github.com/lsongdev/wot-go/td`. Handle errors from Set in real code. The
 go run ./examples/td
 go test ./...
 go vet ./...
+go test -race -cover ./...
+go test ./td -run='^
+```
+
+See [design notes](docs/design.md) for scope and architecture.
+
+## Standards
+
+- [WoT Thing Description 1.1](https://www.w3.org/TR/wot-thing-description11/)
+- [WoT Architecture 1.1](https://www.w3.org/TR/wot-architecture11/)
+- [WoT Discovery](https://www.w3.org/TR/wot-discovery/)
+- [Official TD 1.1 JSON Schema](https://www.w3.org/2022/wot/td-schema/v1.1)
+ -fuzz=FuzzParse -fuzztime=15s
 ```
 
 See [design notes](docs/design.md) for scope and architecture.
