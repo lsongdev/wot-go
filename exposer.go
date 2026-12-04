@@ -29,6 +29,8 @@ type Exposer struct {
 	actions map[string]td.Object
 	routes  map[string]map[string]http.HandlerFunc
 	secure  bool
+	events  map[string]td.Object
+	streams map[string]*eventStream
 }
 
 // NewExposer accepts an explicit public HTTP(S) URL and a TD containing
@@ -105,6 +107,8 @@ func NewExposer(address string, metadata *td.Description) (*Exposer, error) {
 		actions: make(map[string]td.Object),
 		routes:  make(map[string]map[string]http.HandlerFunc),
 		secure:  name != "nosec",
+		events:  make(map[string]td.Object),
+		streams: make(map[string]*eventStream),
 	}, nil
 }
 
@@ -300,6 +304,11 @@ func (e *Exposer) Description() (*td.Description, error) {
 	}
 	if len(e.actions) != 0 {
 		if err := d.Set("actions", e.actions); err != nil {
+			return nil, err
+		}
+	}
+	if len(e.events) != 0 {
+		if err := d.Set("events", e.events); err != nil {
 			return nil, err
 		}
 	}

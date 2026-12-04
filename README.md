@@ -11,7 +11,8 @@ smart-home platform, or proprietary device model.
   form defaults, DataSchema and security definition validation.
 - HTTP Consumer: JSON property read/write and synchronous action invocation.
 - HTTP Exposer: generated TD and JSON property/action routes.
-- Planned: SSE, discovery, Thing Models and additional bindings.
+- SSE: live property observation and event subscription on both client and server.
+- Planned: discovery, Thing Models and additional bindings.
 
 The SDK has one third-party Go dependency (jsonschema/v5). Full WoT
 conformance and independent interoperability testing are still pending.
@@ -60,6 +61,36 @@ http.Handler snapshot for mounting in an existing HTTP server. The SDK
 derives access flags and forms from the registered handlers. The example
 uses nosec on loopback only; authenticated Things require an HTTPS
 public URL and an application authorization callback.
+
+## Observe properties and subscribe to events
+
+Enable observation on a registered readable property using
+e.EnableObservation("power"), and call e.PublishProperty("power", value)
+when the device confirms a new state. AddEvent registers an event with
+an optional data schema; EmitEvent publishes a live notification.
+
+Consumers use:
+
+```go
+sub, err := thing.ObserveProperty(ctx, "power")
+if err != nil {
+    return err
+}
+defer sub.Close()
+for {
+    value, err := sub.Next()
+    if err != nil {
+        return err
+    }
+    fmt.Println(value)
+}
+```
+
+SubscribeEvent has the same subscription API. Context cancellation or Close
+ends the stream. No reconnect, replay or initial state is guaranteed; read
+a property explicitly and resynchronize after disconnect. A custom
+HTTPClient timeout also applies to the whole subscription. Use a transport
+with a response-header timeout and a context to bound subscription setup.
 
 ## Validation
 

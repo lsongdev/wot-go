@@ -275,10 +275,28 @@ func (t *Thing) resolveForm(f td.Form, op td.Operation) (selectedForm, error) {
 	if !sameOrigin(t.source, u) && t.client.AllowURL == nil {
 		return result, errors.New("wot: cross-origin form requires explicit URL policy")
 	}
+	stream := op == td.ObserveProperty || op == td.SubscribeEvent
+	var subprotocol string
 	if _, ok := f.Object["subprotocol"]; ok {
+		if err := f.Get("subprotocol", &subprotocol); err != nil {
+			return result, err
+		}
+	}
+	if (stream && subprotocol != "sse") || (!stream && subprotocol != "") {
 		return result, errors.New("wot: subprotocol not supported")
 	}
-	method, err := f.HTTPMethod(op)
+	var method string
+	if stream {
+		method = http.MethodGet
+		if _, ok := f.Object["htv:methodName"]; ok {
+			method, err = f.HTTPMethod(op)
+			if err != nil || method != http.MethodGet {
+				return result, errors.New("wot: SSE requires GET")
+			}
+		}
+	} else {
+		method, err = f.HTTPMethod(op)
+	}
 	if err != nil {
 		return result, err
 	}
@@ -305,6 +323,9 @@ func (t *Thing) resolveForm(f td.Form, op td.Operation) (selectedForm, error) {
 				return result, errors.New("wot: only JSON responses are supported")
 			}
 		}
+	}
+	if stream {
+		accept = "text/event-stream"
 	}
 	security := t.desc.Object
 	if _, ok := f.Object["security"]; ok {
@@ -365,19 +386,26 @@ func (t *Thing) interact(ctx context.Context, kind td.Kind, a td.Object, op td.O
 	if hasInput {
 		req.Header.Set("Content-Type", f.contentType)
 	}
+	if err := t.authorizeRequest(ctx, req, f); err != nil {
+		return nil, err
+	}
+	return t.client.do(req, hasOutput)
+}
+
+func (t *Thing) authorizeRequest(ctx context.Context, req *http.Request, f selectedForm) error {
 	var scheme string
 	if err := f.scheme.Get("scheme", &scheme); err != nil {
-		return nil, err
+		return err
 	}
 	if scheme != "nosec" {
 		if err := t.client.Authorize(ctx, req, f.security, f.scheme); err != nil {
-			return nil, err
+			return err
 		}
 		if req.Header.Get("Authorization") == "" {
-			return nil, errors.New("wot: authorizer did not set Authorization")
+			return errors.New("wot: authorizer did not set Authorization")
 		}
 	}
-	return t.client.do(req, hasOutput)
+	return nil
 }
 
 func (c *Client) checkURL(u *url.URL) error {
@@ -417,7 +445,7 @@ func (e *HTTPError) Error() string {
 	return fmt.Sprintf("wot: HTTP status %d", e.StatusCode)
 }
 
-func (c *Client) do(req *http.Request, expectJSON bool) ([]byte, error) {
+func (c *Client) requestClient(stream bool) *http.Client {
 	client := http.Client{Timeout: 15 * time.Second}
 	if c.HTTPClient != nil {
 		client = *c.HTTPClient
@@ -426,7 +454,14 @@ func (c *Client) do(req *http.Request, expectJSON bool) ([]byte, error) {
 	client.CheckRedirect = func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
-	resp, err := client.Do(req)
+	if stream && c.HTTPClient == nil {
+		client.Timeout = 0
+	}
+	return &client
+}
+
+func (c *Client) do(req *http.Request, expectJSON bool) ([]byte, error) {
+	resp, err := c.requestClient(false).Do(req)
 	if err != nil {
 		return nil, err
 	}
