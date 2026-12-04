@@ -38,7 +38,7 @@ Schema, JSON-LD, URI, data schema, complete operation, security scheme or protoc
 validation. TD 1.0 compatibility is deferred; the parser can retain other
 documents, but Validate targets 1.1.
 
-Next: pin the official TD 1.1 JSON Schema and run official tests; implement
+The official REC1.1 schema is now embedded; next, run official test fixtures and implement
 cross-field checks and document precisely which features are supported.
 Do not claim W3C conformance based on local round-trip tests.
 
@@ -64,4 +64,8 @@ tests are required before claiming binding compatibility.
 
 Resolve default operations according to TD 1.1 without mutating documents. HTTP method and content type helpers are available before a runtime is implemented. ResolveHref accepts an explicit base URL and rejects URI templates until template expansion is implemented. The helpers do not execute requests or enforce network policy.
 
-CI tests the minimum Go version and current stable, runs race detection and coverage, and fuzzes TD parsing and round-trip encoding. Full W3C JSON Schema and interoperability tests are still pending.
+CI tests the minimum Go version and current stable, runs race detection and coverage, and fuzzes TD parsing and round-trip encoding. Official W3C schema validation is now available; official fixture coverage and interoperability tests are still pending.
+
+## Official schema and value validation
+
+Pin the unmodified REC1.1 schema and compile it once. ValidateSchema validates the full document against that schema; ValidateStrict adds existing semantic checks. Neither asserts complete conformance. DataSchema.ValidateValue projects only standardized structural keywords into an isolated Draft 7 schema; arbitrary extensions, remote refs, format and content metadata are not evaluated. Input numbers use json.Number. Security scheme definition validation is separate from authentication and authorization. The only dependency is jsonschema/v5, pinned in go.mod and go.sum. See td/schemas/NOTICE.md for provenance.
