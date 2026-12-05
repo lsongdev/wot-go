@@ -55,3 +55,16 @@ export function groups(things, sources) {
   }
   return out;
 }
+
+export function supportsLive(schema, op) {
+  if (op === 'observeproperty' && schema.writeOnly) return false;
+  if (op === 'subscribeevent' && schema.subscription !== undefined) return false;
+  return (schema.forms || []).some(form => {
+    if (form.subprotocol !== 'sse' || typeof form.href !== 'string' ||
+        (/^[a-z][a-z0-9+.-]*:/i.test(form.href) && !/^https?:/i.test(form.href))) return false;
+    const type = (form.contentType || 'application/json').split(';')[0].trim();
+    if (type !== 'application/json' && !type.endsWith('+json') && type !== 'text/event-stream') return false;
+    const ops = form.op === undefined ? (op === 'subscribeevent' ? ['subscribeevent'] : []) : (Array.isArray(form.op) ? form.op : [form.op]);
+    return ops.includes(op);
+  });
+}

@@ -281,6 +281,9 @@ func (g *gatewayBinding) enumerate(ctx context.Context) ([]gatewayItem, int, err
 		transport := b.client.HTTPClient.Transport.(allowedTransport)
 		transport.next = g.collection.client.HTTPClient.Transport.(allowedTransport).next
 		b.client.HTTPClient.Transport = transport
+		liveTransport := b.liveClient.HTTPClient.Transport.(allowedTransport)
+		liveTransport.next = g.collection.liveClient.HTTPClient.Transport.(allowedTransport).next
+		b.liveClient.HTTPClient.Transport = liveTransport
 		items = append(items, gatewayItem{id: id, desc: d, binding: b})
 	}
 	return items, skipped, nil

@@ -1,4 +1,5 @@
-import { label, sourceName, format, supports, filterThings, groups } from './model.mjs';
+import { label, sourceName, format, supports, filterThings, groups, supportsLive } from './model.mjs';
+import { readLive, delay } from './live.mjs';
 
 const $ = id => document.getElementById(id);
 const sessionKey = 'wot-panel-token';
@@ -353,6 +354,11 @@ function detailPage(page, thing, signal) {
   const actions = Object.entries(thing.actions || {});
   const events = Object.entries(thing.events || {});
   const loaders = [];
+  const liveHandlers = new Map();
+  const liveStatus = el('span','等待连接','muted');
+  const log = box('list');
+  const logEmpty = el('p','暂无实时事件','muted');
+  log.append(logEmpty);
   let refreshing = false;
   async function loadAll() {
     if (refreshing || signal.aborted) return;
@@ -378,13 +384,17 @@ function detailPage(page, thing, signal) {
     const meta = el('span', readable ? (enabled ? '尚未读取' : '未绑定') : '不可读取','muted');
     row.append(box('stack compact align-end',value,meta));
     states.append(row);
-    let field, toggle, busy = false;
+    let field, toggle, busy = false, revision = 0;
+    const observable = supportsLive(schema,'observeproperty');
+    const liveMeta = el('span',observable ? '待订阅' : '', 'muted');
+    row.lastChild.append(liveMeta);
     const control = box('property-control stack compact');
     const status = el('p','','muted');
     const inputs = box('toolbar');
-    function showValue(v) {
+    function showValue(v, fromLive = false) {
+      ++revision;
       value.textContent = format(v,schema);
-      msg(meta, '读取于 ' + new Date().toLocaleTimeString('zh-CN',{hour12:false}));
+      msg(meta, (fromLive ? '更新于 ' : '读取于 ') + new Date().toLocaleTimeString('zh-CN',{hour12:false}));
       if (field && !field.input.matches(':focus') && !field.dirty) field.set(v);
       if (toggle && typeof v === 'boolean') {
         toggle.setAttribute('aria-checked',String(v));
@@ -395,12 +405,13 @@ function detailPage(page, thing, signal) {
     const endpoint = apiURL(thing.id) + '/properties/' + encodeURIComponent(name);
     async function read(force = false) {
       if ((!force && busy) || signal.aborted || !enabled || !readable) return;
+      const started = revision;
       msg(meta,'读取中…');
       try {
         const { data } = await request(endpoint,{signal});
-        if (!signal.aborted) showValue(data.value);
+        if (!signal.aborted && started === revision) showValue(data.value);
       } catch (e) {
-        if (!signal.aborted) { msg(meta,'读取失败：' + e.message,true); if (toggle) { toggle.removeAttribute('aria-checked'); toggle.textContent = '状态未知'; toggle.disabled = true; } }
+        if (!signal.aborted && started === revision) { msg(meta,'读取失败：' + e.message,true); if (toggle) { toggle.removeAttribute('aria-checked'); toggle.textContent = '状态未知'; toggle.disabled = true; } }
       }
     }
     async function write(getValue) {
@@ -443,6 +454,13 @@ function detailPage(page, thing, signal) {
       controls.append(control);
     }
     if (readable && enabled) loaders.push(read);
+    if (observable && enabled) {
+      liveHandlers.set('properties:'+name, m => {
+        if (m.status === 'value') { showValue(m.value,true); msg(liveMeta,'实时'); }
+        else if (m.status === 'connected') { msg(liveMeta,'实时'); if (readable) read(); }
+        else { msg(liveMeta,'订阅中断',true); }
+      });
+    }
   }
   if (controls.childElementCount) left.append(section('控制',controls));
   if (properties.length) left.append(section('状态',states));
@@ -477,8 +495,22 @@ function detailPage(page, thing, signal) {
   right.append(section('设备信息',info));
   if (events.length) {
     const card = box('card list');
-    for (const [name,schema] of events) card.append(box('list-row',box('stack compact',el('strong',label(name,schema)),el('span',name,'mono muted')),badge('事件定义')));
-    card.append(el('p','当前面板 API 暂不提供实时事件订阅。','muted'));
+    for (const [name,schema] of events) {
+      const supported = supportsLive(schema,'subscribeevent');
+      const status = badge(supported && enabled ? '待订阅' : '仅定义');
+      card.append(box('list-row',box('stack compact',el('strong',label(name,schema)),el('span',name,'mono muted')),status));
+      if (supported && enabled) liveHandlers.set('events:'+name,m=>{
+        if (m.status === 'connected') status.textContent = '已订阅';
+        else if (m.status === 'disconnected') status.textContent = '订阅中断';
+        else if (m.status === 'value') {
+          logEmpty.remove();
+          log.prepend(box('list-row',box('stack compact grow',el('strong',label(name,schema)),el('span',format(m.value,schema.data),'wrap')),el('time',new Date().toLocaleTimeString('zh-CN',{hour12:false}),'muted')));
+          while(log.childElementCount > 100) log.lastChild.remove();
+        }
+      });
+    }
+    card.append(el('p','仅记录本次打开页面期间收到的事件，断线期间不补发。','muted'));
+    card.append(box('group-head',el('h3','实时记录'),button('清空',()=>{log.replaceChildren(logEmpty);},'quiet')),log);
     right.append(section('事件',card));
   }
   const raw = el('details','','card');
@@ -490,6 +522,37 @@ function detailPage(page, thing, signal) {
   columns.append(left,right);
   page.append(columns);
   loadAll();
+  if (liveHandlers.size) {
+    page.insertBefore(box('toolbar',el('strong','实时订阅'),liveStatus),columns);
+    const token = state.token;
+    (async()=>{
+      let retry = 1000;
+      while (!signal.aborted) {
+        msg(liveStatus,'连接中…');
+        const connected = new Set();
+        try {
+          await readLive(apiURL(thing.id)+'/live',token,signal,m=>{
+            if (signal.aborted) return;
+            const key = m.kind+':'+m.name;
+            if (!liveHandlers.has(key)) return;
+            if (m.status === 'connected') { connected.add(key); retry=1000; }
+            if (m.status === 'disconnected') connected.delete(key);
+            msg(liveStatus,connected.size+' / '+liveHandlers.size+' 已订阅',connected.size!==liveHandlers.size);
+            liveHandlers.get(key)(m);
+          });
+        } catch(e) {
+          if (signal.aborted) return;
+          if (e.status === 401) { showLogin('登录已失效，请重新登录。'); return; }
+          if ([403,404,422].includes(e.status)) { msg(liveStatus,'无法订阅，请返回设备列表刷新描述。',true); return; }
+        }
+        if (signal.aborted) return;
+        for (const [key,handle] of liveHandlers) handle({status:'disconnected'});
+        msg(liveStatus,'连接中断，正在重试（事件可能遗漏）',true);
+        await delay(retry,signal);
+        retry=Math.min(retry*2,30000);
+      }
+    })();
+  }
 }
 $('login-form').addEventListener('submit',e=>{e.preventDefault();login($('token').value);});
 $('logout').addEventListener('click',()=>showLogin());

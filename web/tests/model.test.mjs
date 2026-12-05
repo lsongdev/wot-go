@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { label, format, supports, filterThings, groups } from '../ui/model.mjs';
+import { label, format, supports, filterThings, groups, supportsLive } from '../ui/model.mjs';
 
 test('native MIoT labels and Zigbee capability names',()=>{
   assert.equal(label('s2-p1',{'@type':'urn:miot-spec-v2:property:on:00000006'}),'开关');
@@ -22,4 +22,11 @@ test('filter and group without claiming online status',()=>{
   assert.equal(filterThings(things,sources,'','bound').length,1);
   assert.equal(filterThings(things,sources,'','unbound').length,1);
   assert.equal(groups(things,sources).size,2);
+});
+
+test('live forms must advertise SSE operations',()=>{
+  assert.equal(supportsLive({forms:[{href:'/events',subprotocol:'sse',op:'subscribeevent'}]},'subscribeevent'),true);
+  assert.equal(supportsLive({forms:[{href:'/observe',subprotocol:'sse',op:['observeproperty']}]},'observeproperty'),true);
+  assert.equal(supportsLive({writeOnly:true,forms:[{href:'/observe',subprotocol:'sse',op:'observeproperty'}]},'observeproperty'),false);
+  assert.equal(supportsLive({forms:[{href:'/observe',op:'observeproperty'}]},'observeproperty'),false);
 });
