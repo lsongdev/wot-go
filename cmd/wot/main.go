@@ -1,4 +1,4 @@
-// Command wot runs the loopback WoT registry and management panel.
+// Command wot runs the WoT registry and management panel.
 package main
 
 import (
@@ -26,9 +26,10 @@ import (
 )
 
 type config struct {
-	Listen   string   `json:"listen"`
-	TokenEnv string   `json:"token_env"`
-	Sources  []source `json:"sources"`
+	Listen           string   `json:"listen"`
+	TokenEnv         string   `json:"token_env"`
+	Sources          []source `json:"sources"`
+	AllowPrivateHTTP bool     `json:"allow_private_http"`
 }
 
 type source struct {
@@ -64,10 +65,22 @@ func (c config) handler(dir string) (http.Handler, error) {
 	host, p, err := net.SplitHostPort(c.Listen)
 	ip, ipErr := netip.ParseAddr(host)
 	n, portErr := strconv.Atoi(p)
-	if err != nil || ipErr != nil || !ip.IsLoopback() || portErr != nil || n < 1 || n > 65535 {
-		return nil, errors.New("listen requires a literal loopback IP and a fixed port")
+	if err != nil || ipErr != nil || portErr != nil || n < 1 || n > 65535 {
+		return nil, errors.New("listen requires a literal IP and a fixed port")
 	}
 	token := os.Getenv(c.TokenEnv)
+	hostHeader := c.Listen
+	if !ip.IsLoopback() {
+		if !c.AllowPrivateHTTP || !ip.Is4() || !ip.IsPrivate() || p != strconv.Itoa(n) {
+			return nil, errors.New("listen requires loopback or an explicit RFC1918 IPv4 address with allow_private_http")
+		}
+		if token == "" {
+			return nil, errors.New("private HTTP requires a management token")
+		}
+		if n == 80 {
+			hostHeader = host
+		}
+	}
 	var sources []api.Source
 	for i, entry := range c.Sources {
 		conf := api.Source{ID: entry.ID, URL: entry.URL, IP: entry.IP}
@@ -99,8 +112,8 @@ func (c config) handler(dir string) (http.Handler, error) {
 	}
 	panel := web.Handler(registry)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Literal configured Host prevents loopback DNS rebinding.
-		if !strings.EqualFold(r.Host, c.Listen) {
+		// Literal configured Host prevents DNS rebinding.
+		if !strings.EqualFold(r.Host, hostHeader) {
 			http.Error(w, "Unexpected Host.", http.StatusForbidden)
 			return
 		}

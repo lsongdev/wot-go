@@ -36,7 +36,67 @@ The operator supplies the exact Thing ID and the document URL as a base for form
 
 A DNS hostname requires a fixed `ip` so connections go to an operator-selected address. HTTPS verifies the configured hostname against the system trust store or the optional CA file. Relative CA paths resolve beside the config file. Unauthenticated HTTP is accepted only for literal loopback sources. For protected HTTPS sources the Consumer sends the source-specific bearer using the TD’s bearer declaration. The panel never forwards the browser’s authorization header, cookies or arbitrary requests. It ignores environment proxy settings and blocks redirects. Keep credentials out of TD documents, including their extensions and forms. Upstream credentials are supplied only in the server configuration environment and may differ between Things.
 
-The CLI is for local operation on a trusted host. Keep it on loopback and use the exact origin shown on startup. It rejects unexpected Host and browser Origin values and does not enable CORS. All users with the management token have the same registry and control privileges.
+The CLI defaults to loopback. Use the exact origin shown on startup. It
+rejects unexpected Host and browser Origin values and does not enable CORS.
+All users with the management token have the same registry and control privileges.
+
+## Direct HTTP on a trusted private network
+
+For a trusted LAN and private subnet route, explicitly opt in and bind a single
+RFC1918 IPv4 address with a fixed port. Set the management token as above. This
+example serves `http://192.168.2.150:18080/`.
+
+```json
+{
+  "listen": "192.168.2.150:18080",
+  "allow_private_http": true
+}
+```
+
+The embedded panel uses same-origin URLs for its assets, registry and
+management requests. The browser sends the bearer token in plaintext HTTP,
+including on the subnet router's LAN hop. Keep the listener off WAN interfaces
+and out of public port forwarding. Retain the unit's peer restrictions on
+systems where they are enforced. The server requires the configured Host and
+checks the actual request origin. It ignores forwarded headers.
+
+### Updating the existing loopback systemd deployment
+
+Build the accepted commit for the host architecture and verify the checksum of
+the staged binary. Back up the current root-owned binary and panel config
+(`/usr/local/libexec/wot-registry/wot` and `/etc/wot-registry/panel.json`).
+Save any in-memory registrations for replay before restarting. Install the
+verified binary and update the panel JSON with the two settings above. Preserve
+the root-only operator token file and the dedicated service identity.
+
+For the known `192.168.2.150/24` LAN, the following dedicated
+`/etc/systemd/system/wot-registry.service.d/30-private-http.conf` drop-in retains
+the existing `IPAddressDeny=any` and loopback allow rule, and permits the
+verified LAN subnet. If the router's source IP is confirmed, use its /32
+instead when LAN clients need no direct access.
+
+```ini
+[Service]
+IPAddressAllow=192.168.2.0/24
+```
+
+systemd checks the peer source on ingress and the peer destination on egress.
+From the phone, test over Tailscale and verify the effective peer seen by the host.
+If the router preserves the original phone address outside the known LAN range,
+verify that address before adding its specific /32. Avoid allowing a guessed
+Tailscale range. The Armbian host's own LAN address and the router's management
+address do not establish the incoming peer address.
+See [systemd IP access rules](https://www.freedesktop.org/software/systemd/man/256/systemd.resource-control.html).
+
+Run `systemctl daemon-reload` and `systemctl restart wot-registry.service`.
+Use `systemctl is-active wot-registry.service` and
+`ss -ltn 'sport = :18080'` to verify the service and its exact LAN binding.
+From an allowed client, check the panel, an unauthorized `GET /things` (401),
+and an authorized `GET /things` (200). Replay saved TDs as needed.
+
+To roll back, restore the saved binary and loopback JSON, remove only the
+`30-private-http.conf` drop-in, reload systemd and restart the WoT unit. Verify
+the listener is back on `127.0.0.1:18080` and replay saved registrations.
 
 ## Management API
 
