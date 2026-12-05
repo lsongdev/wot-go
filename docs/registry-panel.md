@@ -10,7 +10,7 @@ Open `http://127.0.0.1:8080/`. The default listener accepts its exact literal lo
 
 The directory keeps its standard endpoints and response formats. `GET /things` lists descriptions, `POST /things` creates an anonymous Thing, and `/things/{id}` handles get, identified upsert, merge patch and delete. Use a URL-encoded Thing ID for the path segment. Entries are in memory with the existing directory limits (1,024 entries, 1 MiB per description and 16 MiB of descriptions overall). Restarting the process clears registrations.
 
-The panel lists and searches devices by source, opens a separate device detail page, and reads temperature on entry. The time shown is the panel read time because the property API does not provide a device report timestamp. Importing and editing TD JSON are under advanced settings. Properties, actions and event descriptions are grouped in the detail view. It renders boolean and enum selectors, number and text fields, and a JSON editor for complex inputs. Device status starts as unchecked, reflects interaction results and shows when an operation cannot reach an available device. Event definitions are displayed as metadata.
+The panel has three pages: Devices, Sources and Directory. Devices are grouped by origin with search and binding filters. Device detail loads readable HTTP JSON properties with at most four concurrent requests; it separates controls, reported readings, actions and device information. Boolean read/write properties use a switch after the initial read, other values use schema-driven inputs. Read timestamps are panel read times, not device report times. Sources displays configured bindings, not online status. Directory manages import, edit and removal of TD records. Event definitions are displayed as metadata because the management API has no SSE proxy yet. All assets are embedded, dependency-free ES modules; the CSP and credential handling remain unchanged.
 
 ## Configure device control
 
@@ -122,7 +122,8 @@ go test -race ./...
 go vet ./...
 go build ./...
 go test ./api -run 'TestRegistryPanel|TestSourceIsolation|TestReadOnlyDefault' -count=5
-node --check web/ui/panel.js
+node --input-type=module --check < web/ui/panel.js
+node --test web/tests/*.test.mjs
 ```
 
 To try the same synthetic devices in a browser, start the interactive fixture in a terminal. It opens three temporary loopback listeners and runs for three minutes or until interrupted.
@@ -133,4 +134,4 @@ printf '%s\n' "$demo_dir/fixture.json"
 WOT_BROWSER_FIXTURE="$demo_dir/fixture.json" go test ./api -run '^TestPanelBrowserFixture$' -count=1 -timeout 4m
 ```
 
-Open the manifest’s `url` in a browser. Enter its synthetic `token` on the login screen. To register each Thing, paste the manifest's `plug` and `sensor` JSON objects separately into **高级设置 → 手动导入 TD**. Read the plug's `on` property, write `true`, and read it again before invoking `reset`. The sensor reads `21.5 °C` and offers no write control. Narrow the browser to a phone-sized viewport and search for `sensor`.
+Open the manifest’s `url` in a browser. Enter its synthetic `token` on the login screen. To register each Thing, paste the manifest's `plug` and `sensor` JSON objects separately into **目录 → 导入 TD**. Open the plug detail, wait for the initial read, switch it on and verify the refreshed reading before invoking `reset`. The sensor reads `21.5 °C` and offers no write control. Narrow the browser to a phone-sized viewport and search for `sensor`.

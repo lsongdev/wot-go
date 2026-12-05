@@ -3,56 +3,49 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>WoT 注册中心</title>
+  <meta name="color-scheme" content="light dark">
+  <title>WoT Gateway</title>
   <link rel="stylesheet" href="/panel.css">
   <script type="module" src="/panel.js"></script>
 </head>
 <body>
   <main id="login" class="login">
-    <form id="login-form" class="login-card" aria-labelledby="login-title">
-      <h1 id="login-title">登录 WoT 注册中心</h1>
+    <form id="login-form" class="card login-card">
+      <div class="brand"><span class="mark">◆</span> WoT Gateway</div>
+      <h1>登录</h1>
+      <p class="muted">输入管理令牌，访问已注册的设备。</p>
       <label for="token">管理令牌</label>
-      <input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="login-message">
-      <button id="login-submit" class="accent" disabled>登录</button>
-      <p id="login-message" role="status">正在检查访问权限…</p>
+      <input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+      <button id="login-submit" class="primary" disabled>登录</button>
+      <p id="login-message" role="status">正在连接…</p>
       <button id="retry" type="button" hidden>重试连接</button>
     </form>
   </main>
   <div id="panel" hidden>
     <header class="topbar">
       <div class="container nav">
-        <a class="brand" href="#/"><span aria-hidden="true">◆</span> WoT 注册中心</a>
-        <nav aria-label="主导航"><a class="nav-current" href="#/" aria-current="page">设备</a></nav>
-        <button id="logout" type="button" class="quiet" hidden>退出登录</button>
+        <a class="brand" href="#/"><span class="mark">◆</span> WoT Gateway</a>
+        <nav aria-label="主导航">
+          <a data-nav="devices" href="#/">设备</a>
+          <a data-nav="sources" href="#/sources">来源</a>
+          <a data-nav="registry" href="#/registry">目录</a>
+        </nav>
+        <button id="logout" type="button" class="quiet" hidden>退出</button>
       </div>
     </header>
-    <main class="container">
-      <p id="announcement" role="alert" hidden></p>
-      <section id="overview" aria-labelledby="devices-title">
-        <div class="page-header">
-          <div><h1 id="devices-title">设备</h1><p id="count" class="muted" aria-live="polite"></p></div>
-          <button id="refresh-list" type="button">刷新列表</button>
-        </div>
-        <label class="search" for="search">搜索设备
-          <input id="search" type="search" placeholder="名称或来源">
-        </label>
-        <div id="list"></div>
-        <details id="advanced" class="advanced" hidden>
-          <summary>高级设置</summary>
-          <p class="muted">手动导入只添加设备描述。设备控制需要管理员配置受信任来源。</p>
-          <button id="new" type="button">手动导入 TD</button>
-        </details>
-      </section>
-      <section id="detail" hidden></section>
+    <main class="container stack">
+      <div id="notice" role="status" hidden></div>
+      <section id="page" class="stack" aria-live="polite"></section>
     </main>
   </div>
-  <dialog id="registry-dialog" aria-labelledby="registry-title">
-    <form id="registry-form">
-      <h2 id="registry-title">手动导入 TD</h2>
-      <label for="description">TD JSON</label>
-      <textarea id="description" rows="12" required spellcheck="false"></textarea>
+  <dialog id="registry-dialog">
+    <form id="registry-form" class="stack">
+      <h2 id="registry-title">导入 Thing Description</h2>
+      <p class="muted">注册仅保存设备描述，不会自动授予控制权限。</p>
+      <label for="description">Thing Description JSON</label>
+      <textarea id="description" rows="14" required spellcheck="false"></textarea>
       <p id="registry-error" role="alert" hidden></p>
-      <div class="buttons"><button type="button" data-close>取消</button><button class="accent">保存</button></div>
+      <div class="toolbar end"><button type="button" id="cancel-edit">取消</button><button class="primary">保存</button></div>
     </form>
   </dialog>
 </body>

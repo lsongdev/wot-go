@@ -35,3 +35,12 @@ jobs:
           go-version: stable
           cache: false
       - run: go test ./td -run='^$' -fuzz=FuzzParse -fuzztime=15s -parallel=2
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --input-type=module --check < web/ui/panel.js
+      - run: node --test web/tests/*.test.mjs
