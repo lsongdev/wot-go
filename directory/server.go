@@ -209,14 +209,30 @@ func (s *Server) save(id string, old, raw []byte) bool {
 }
 
 func (s *Server) get(w http.ResponseWriter, r *http.Request, id string) {
-	s.mu.RLock()
-	raw, ok := s.entries[id]
-	s.mu.RUnlock()
+	raw, ok := s.lookup(id)
 	if !ok {
 		problem(w, r, 404, "unknown Thing")
 		return
 	}
 	reply(w, r, td.MediaType, raw)
+}
+
+// Lookup returns an independent snapshot for an in-process consumer. It
+// performs no network access and confers no trust in the description.
+func (s *Server) Lookup(id string) (*td.Description, bool, error) {
+	raw, ok := s.lookup(id)
+	if !ok {
+		return nil, false, nil
+	}
+	d, err := td.Parse(raw)
+	return d, true, err
+}
+
+func (s *Server) lookup(id string) (json.RawMessage, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	raw, ok := s.entries[id]
+	return raw, ok
 }
 
 func (s *Server) list(w http.ResponseWriter, r *http.Request) {

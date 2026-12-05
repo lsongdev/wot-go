@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WoT 注册中心</title>
+  <link rel="stylesheet" href="/panel.css">
+  <script type="module" src="/panel.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <strong>WoT 注册中心</strong>
+    <div class="top-actions">
+      <button id="access" type="button" class="quiet">访问令牌</button>
+      <button id="new" type="button" class="accent">注册设备</button>
+    </div>
+  </header>
+  <div class="workspace">
+    <aside aria-label="设备列表">
+      <label class="search">搜索设备 <input id="search" type="search" placeholder="名称或 Thing ID"></label>
+      <p id="count" class="muted" aria-live="polite"></p>
+      <nav id="list"></nav>
+    </aside>
+    <main>
+      <p id="announcement" role="status" hidden></p>
+      <section id="detail"></section>
+    </main>
+  </div>
+  <dialog id="access-dialog">
+    <form id="access-form">
+      <h2>访问令牌</h2>
+      <label>管理令牌 <input id="token" type="password" autocomplete="off"></label>
+      <div class="buttons"><button type="button" data-close>取消</button><button class="accent">连接</button></div>
+    </form>
+  </dialog>
+  <dialog id="registry-dialog">
+    <form id="registry-form">
+      <h2>Thing Description</h2>
+      <label for="description">TD JSON</label>
+      <textarea id="description" rows="12" required spellcheck="false"></textarea>
+      <p id="registry-error" role="alert" hidden></p>
+      <div class="buttons"><button type="button" data-close>取消</button><button class="accent">保存</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

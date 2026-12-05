@@ -20,6 +20,16 @@ smart-home platform, or proprietary device model.
 The SDK has one third-party Go dependency (jsonschema/v5). Full WoT
 conformance and independent interoperability testing are still pending.
 
+## Run the registry panel
+
+```sh
+go run ./cmd/wot
+```
+
+The embedded panel serves the in-memory Things directory and can operate on
+explicitly configured devices. See the [registry panel guide](docs/registry-panel.md)
+for configuration and a two-device loopback demo.
+
 ## Consume a Thing
 
 ```go
