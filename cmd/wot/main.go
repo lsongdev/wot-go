@@ -64,20 +64,25 @@ func loadConfig(filename string) (config, error) {
 }
 
 func (c config) handler(dir string) (http.Handler, error) {
+	h, _, err := c.build(dir)
+	return h, err
+}
+
+func (c config) build(dir string) (http.Handler, *api.Server, error) {
 	host, p, err := net.SplitHostPort(c.Listen)
 	ip, ipErr := netip.ParseAddr(host)
 	n, portErr := strconv.Atoi(p)
 	if err != nil || ipErr != nil || portErr != nil || n < 1 || n > 65535 {
-		return nil, errors.New("listen requires a literal IP and a fixed port")
+		return nil, nil, errors.New("listen requires a literal IP and a fixed port")
 	}
 	token := os.Getenv(c.TokenEnv)
 	hostHeader := c.Listen
 	if !ip.IsLoopback() {
 		if !c.AllowPrivateHTTP || !ip.Is4() || !ip.IsPrivate() || p != strconv.Itoa(n) {
-			return nil, errors.New("listen requires loopback or an explicit RFC1918 IPv4 address with allow_private_http")
+			return nil, nil, errors.New("listen requires loopback or an explicit RFC1918 IPv4 address with allow_private_http")
 		}
 		if token == "" {
-			return nil, errors.New("private HTTP requires a management token")
+			return nil, nil, errors.New("private HTTP requires a management token")
 		}
 		if n == 80 {
 			hostHeader = host
@@ -90,7 +95,7 @@ func (c config) handler(dir string) (http.Handler, error) {
 		if entry.TokenEnv != "" {
 			conf.Bearer = os.Getenv(entry.TokenEnv)
 			if conf.Bearer == "" {
-				return nil, fmt.Errorf("source %d: token environment variable is empty", i)
+				return nil, nil, fmt.Errorf("source %d: token environment variable is empty", i)
 			}
 		}
 		if entry.CAFile != "" {
@@ -100,11 +105,11 @@ func (c config) handler(dir string) (http.Handler, error) {
 			}
 			pem, err := os.ReadFile(ca)
 			if err != nil {
-				return nil, fmt.Errorf("source %d: read CA: %w", i, err)
+				return nil, nil, fmt.Errorf("source %d: read CA: %w", i, err)
 			}
 			conf.Roots = x509.NewCertPool()
 			if !conf.Roots.AppendCertsFromPEM(pem) {
-				return nil, fmt.Errorf("source %d: CA file has no certificates", i)
+				return nil, nil, fmt.Errorf("source %d: CA file has no certificates", i)
 			}
 		}
 		if i < len(c.Sources) {
@@ -115,7 +120,7 @@ func (c config) handler(dir string) (http.Handler, error) {
 	}
 	registry, err := api.NewWithGateways(token, sources, gateways)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	panel := web.Handler(registry)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -125,7 +130,7 @@ func (c config) handler(dir string) (http.Handler, error) {
 			return
 		}
 		panel.ServeHTTP(w, r)
-	}), nil
+	}), registry, nil
 }
 
 func run(filename string) error {
@@ -133,7 +138,7 @@ func run(filename string) error {
 	if err != nil {
 		return err
 	}
-	handler, err := c.handler(filepath.Dir(filename))
+	handler, registry, err := c.build(filepath.Dir(filename))
 	if err != nil {
 		return err
 	}
@@ -148,6 +153,12 @@ func run(filename string) error {
 		return err
 	}
 	log.Printf("WoT panel: http://%s", c.Listen)
+	syncDone := make(chan struct{})
+	go func() {
+		defer close(syncDone)
+		registry.RunGatewaySync(ctx, 30*time.Second)
+	}()
+	defer func() { stop(); <-syncDone }()
 	stopServer := context.AfterFunc(ctx, func() { _ = srv.Close() })
 	defer stopServer()
 	if err := srv.Serve(listener); !errors.Is(err, http.ErrServerClosed) {

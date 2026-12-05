@@ -138,11 +138,11 @@ async function loadSources() {
     if (session === state.session) { state.sources = null; state.gateways = []; }
   }
 }
-async function refresh() {
+async function refresh(silent = false) {
   if (state.loading) return;
   const session = state.session;
   state.loading = true;
-  notice('正在刷新…');
+  if (silent !== true) notice('正在刷新…');
   try {
     const { data } = await request('/things');
     if (!Array.isArray(data)) throw new Error('目录响应无效');
@@ -150,10 +150,10 @@ async function refresh() {
     state.things = data;
     await loadSources();
     if (session !== state.session) return;
-    notice(state.sources === null ? '未能读取来源配置。' : '', state.sources === null);
+    if (silent !== true || state.sources === null) notice(state.sources === null ? '未能读取来源配置。' : '', state.sources === null);
     route();
   } catch (e) {
-    if (session === state.session) notice(e.message, true);
+    if (session === state.session && silent !== true) notice(e.message, true);
   } finally {
     if (session === state.session) state.loading = false;
   }
@@ -255,6 +255,9 @@ function sourcesPage(page) {
     },'primary');
     sync.disabled = !state.token;
     const card = box('card stack',box('group-head',box('stack compact',el('h2',gateway.name),el('p',gateway.url,'mono muted')),sync),badge(gateway.count + ' 个已同步设备'));
+    if (gateway.last_sync) card.append(el('p','最近同步：' + new Date(gateway.last_sync).toLocaleString('zh-CN'),'muted'));
+    if (gateway.error) card.append(el('p','同步失败：' + gateway.error,'error'));
+    else if (gateway.skipped) card.append(el('p','部分设备暂不可描述：' + gateway.skipped,'muted'));
     for (const id of gateway.ids || []) {
       const d = state.things.find(t => t.id === id);
       if (d) card.append(box('list-row',link(d.title,detailURL(id)),el('span',Object.keys(d.properties || {}).length+' 项属性','muted')));
@@ -510,3 +513,8 @@ $('registry-form').addEventListener('submit',async e=>{
   finally { save.disabled = false; }
 });
 login(storedToken());
+setInterval(() => {
+  if ($('panel').hidden || document.hidden || $('registry-dialog').open ||
+      state.route?.id || document.activeElement?.matches('input,textarea,select,button')) return;
+  refresh(true);
+}, 15000);

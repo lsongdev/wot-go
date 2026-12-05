@@ -155,7 +155,7 @@ trusted gateway instead of one source per Thing:
 }
 ```
 
-In **来源**, select **同步设备**. The server fetches the configured authenticated
+The CLI synchronizes all configured gateways on startup and every 30 seconds after each attempt. In **来源**, select **同步设备** to retry immediately. The server fetches the configured authenticated
 collection using the pinned IP and TLS policy, validates every TD and requires
 exactly one same-origin direct-child self link. It registers the descriptions
 and creates per-Thing path-restricted bindings. There is no arbitrary browser
@@ -165,8 +165,7 @@ a nonzero `X-WoT-Skipped` count preserves existing records. Conflicts with
 manual records or another gateway are rejected. Gateway-owned records cannot
 be edited or removed through manual directory operations. Remove the old
 manual source configuration and registration before moving that ID to a
-collection. Registrations are in memory; synchronize again after restart.
-Periodic synchronization, mDNS and real-time management events remain pending.
+collection. Registrations are in memory; the CLI reconstructs gateway-managed records on restart. Failed or partial collections preserve prior records. The Sources page shows last successful synchronization, skipped count and synchronization errors; these are not device online status. The browser refreshes collection pages periodically when idle, without replacing an open device detail or edit dialog. mDNS and real-time management events remain pending.
 
 The browser acceptance test in `web/tests/browser.mjs` exercises the
 mobile and desktop layouts against a synthetic same-origin API, including

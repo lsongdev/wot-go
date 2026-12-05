@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/lsongdev/wot-go/td"
 )
@@ -29,6 +30,9 @@ type gatewayBinding struct {
 	mu         sync.Mutex
 	config     Source
 	collection binding
+	lastSync   string // protected by Server.mu
+	lastError  string
+	skipped    int
 }
 
 func (s *Server) addGateway(g GatewaySource) error {
@@ -78,10 +82,13 @@ func (s *Server) directoryHandler() http.Handler {
 }
 
 type gatewayStatus struct {
-	Name  string   `json:"name"`
-	URL   string   `json:"url"`
-	Count int      `json:"count"`
-	IDs   []string `json:"ids"`
+	Name     string   `json:"name"`
+	URL      string   `json:"url"`
+	Count    int      `json:"count"`
+	IDs      []string `json:"ids"`
+	LastSync string   `json:"last_sync,omitempty"`
+	Error    string   `json:"error,omitempty"`
+	Skipped  int      `json:"skipped"`
 }
 
 func (s *Server) gatewayList(w http.ResponseWriter, _ *http.Request) {
@@ -95,25 +102,69 @@ func (s *Server) gatewayList(w http.ResponseWriter, _ *http.Request) {
 	for name, g := range s.gateways {
 		owned := ids[name]
 		sort.Strings(owned)
-		list = append(list, gatewayStatus{Name: name, URL: g.collection.address, Count: len(owned), IDs: owned})
+		list = append(list, gatewayStatus{Name: name, URL: g.collection.address, Count: len(owned), IDs: owned, LastSync: g.lastSync, Error: g.lastError, Skipped: g.skipped})
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	respond(w, http.StatusOK, list)
 }
 
 func (s *Server) syncGateway(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	g := s.gateways[name]
-	if g == nil {
-		fail(w, http.StatusNotFound, "Unknown gateway.")
+	result, status, message := s.sync(r.Context(), r.PathValue("name"))
+	if status != http.StatusOK {
+		fail(w, status, message)
 		return
 	}
-	g.mu.Lock()
+	respond(w, status, result)
+}
+
+// RunGatewaySync reconciles every configured gateway immediately and at the
+// supplied interval. Independent workers isolate slow/unavailable gateways.
+// Cancellation stops all workers; callers should run this once per server.
+func (s *Server) RunGatewaySync(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = 30 * time.Second
+	}
+	var wg sync.WaitGroup
+	for name := range s.gateways {
+		wg.Add(1)
+		go func(name string) {
+			defer wg.Done()
+			for ctx.Err() == nil {
+				_, _, _ = s.sync(ctx, name)
+				timer := time.NewTimer(interval)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
+			}
+		}(name)
+	}
+	wg.Wait()
+}
+
+func (s *Server) sync(ctx context.Context, name string) (result map[string]int, status int, message string) {
+	g := s.gateways[name]
+	if g == nil {
+		return nil, http.StatusNotFound, "Unknown gateway."
+	}
+	if !g.mu.TryLock() {
+		return nil, http.StatusConflict, "Gateway synchronization already running."
+	}
 	defer g.mu.Unlock()
-	items, skipped, err := g.enumerate(r.Context())
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		g.lastError = message
+		if status == http.StatusOK {
+			g.lastSync = time.Now().UTC().Format(time.RFC3339)
+			g.skipped = result["skipped"]
+		}
+	}()
+	items, skipped, err := g.enumerate(ctx)
 	if err != nil {
-		fail(w, http.StatusBadGateway, "Gateway collection unavailable or invalid.")
-		return
+		return nil, http.StatusBadGateway, "Gateway collection unavailable or invalid."
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -122,15 +173,13 @@ func (s *Server) syncGateway(w http.ResponseWriter, r *http.Request) {
 	for _, item := range items {
 		owner := s.owners[item.id]
 		if owner != "" && owner != name {
-			fail(w, http.StatusConflict, "Thing ID is managed by another gateway.")
-			return
+			return nil, http.StatusConflict, "Thing ID is managed by another gateway."
 		}
 		if owner == "" {
 			_, bound := s.sources[item.id]
 			_, registered, err := s.registry.Lookup(item.id)
 			if err != nil || bound || registered {
-				fail(w, http.StatusConflict, "Thing ID conflicts with a manually registered or configured Thing.")
-				return
+				return nil, http.StatusConflict, "Thing ID conflicts with a manually registered or configured Thing."
 			}
 		}
 		next[item.id] = item.binding
@@ -145,8 +194,7 @@ func (s *Server) syncGateway(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := s.registry.ApplyBatch(upserts, removes); err != nil {
-		fail(w, http.StatusConflict, "Registry capacity or description validation failed.")
-		return
+		return nil, http.StatusConflict, "Registry capacity or description validation failed."
 	}
 	for id, b := range next {
 		s.sources[id], s.owners[id] = b, name
@@ -155,7 +203,7 @@ func (s *Server) syncGateway(w http.ResponseWriter, r *http.Request) {
 		delete(s.sources, id)
 		delete(s.owners, id)
 	}
-	respond(w, http.StatusOK, map[string]int{"imported": len(items), "removed": len(removes), "skipped": skipped})
+	return map[string]int{"imported": len(items), "removed": len(removes), "skipped": skipped}, http.StatusOK, ""
 }
 
 type gatewayItem struct {

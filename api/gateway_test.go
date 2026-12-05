@@ -1,13 +1,16 @@
 package api
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestGatewaySync(t *testing.T) {
@@ -84,4 +87,52 @@ func TestGatewaySync(t *testing.T) {
 	if w := call("GET", "/things/"+id, ""); w.Code != 404 {
 		t.Fatal("complete collection did not remove missing Thing")
 	}
+}
+
+func TestAutomaticGatewaySync(t *testing.T) {
+	var phase atomic.Int32
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if phase.Load() == 1 {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/ld+json")
+		if phase.Load() == 2 {
+			fmt.Fprint(w, "[]")
+			return
+		}
+		base := "https://" + r.Host + "/things/sensor"
+		fmt.Fprintf(w, `[{"@context":"https://www.w3.org/2022/wot/td/v1.1","title":"Sensor","id":"urn:test:sensor","security":"public","securityDefinitions":{"public":{"scheme":"nosec"}},"links":[{"rel":"self","href":%q}]}]`, base)
+	}))
+	defer upstream.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(upstream.Certificate())
+	s, err := NewWithGateways("fixture", nil, []GatewaySource{{Name: "test", Source: Source{URL: upstream.URL + "/things", Roots: roots}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); s.RunGatewaySync(ctx, 20*time.Millisecond) }()
+	defer func() { cancel(); <-done }()
+	wait := func(count int, failed bool) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			s.mu.RLock()
+			g := s.gateways["test"]
+			ok := len(s.owners) == count && (g.lastError != "") == failed && g.lastSync != ""
+			s.mu.RUnlock()
+			if ok {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("sync state not reached: count=%d failed=%t", count, failed)
+	}
+	wait(1, false)
+	phase.Store(1)
+	wait(1, true) // Preserve the last successful inventory on transport failure.
+	phase.Store(2)
+	wait(0, false)
 }
