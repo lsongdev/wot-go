@@ -527,12 +527,14 @@ function detailPage(page, thing, signal) {
     const token = state.token;
     (async()=>{
       let retry = 1000;
-      while (!signal.aborted) {
+      let changed = false;
+      while (!signal.aborted && !changed) {
         msg(liveStatus,'连接中…');
         const connected = new Set();
         try {
           await readLive(apiURL(thing.id)+'/live',token,signal,m=>{
             if (signal.aborted) return;
+            if (m.status === 'changed') { changed = true; return; }
             const key = m.kind+':'+m.name;
             if (!liveHandlers.has(key)) return;
             if (m.status === 'connected') { connected.add(key); retry=1000; }
@@ -546,7 +548,8 @@ function detailPage(page, thing, signal) {
           if ([403,404,422].includes(e.status)) { msg(liveStatus,'无法订阅，请返回设备列表刷新描述。',true); return; }
         }
         if (signal.aborted) return;
-        for (const [key,handle] of liveHandlers) handle({status:'disconnected'});
+        for (const handle of liveHandlers.values()) handle({status:'disconnected'});
+        if (changed) { msg(liveStatus,'设备描述已变化，请返回设备列表刷新。',true); return; }
         msg(liveStatus,'连接中断，正在重试（事件可能遗漏）',true);
         await delay(retry,signal);
         retry=Math.min(retry*2,30000);

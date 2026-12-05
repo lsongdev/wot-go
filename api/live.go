@@ -157,30 +157,44 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 		wg.Add(1)
 		go func(target liveTarget) {
 			defer wg.Done()
-			var sub *wot.Subscription
-			var err error
-			if target.Kind == string(td.Properties) {
-				sub, err = thing.ObserveProperty(ctx, target.Name)
-			} else {
-				sub, err = thing.SubscribeEvent(ctx, target.Name)
-			}
-			if err != nil {
-				send(liveMessage{liveTarget: target, Status: "disconnected"})
-				return
-			}
-			defer sub.Close()
-			if !send(liveMessage{liveTarget: target, Status: "connected"}) {
-				return
-			}
-			for {
-				value, err := sub.Next()
-				if err != nil {
-					send(liveMessage{liveTarget: target, Status: "disconnected"})
+			retry := time.Second
+			for ctx.Err() == nil {
+				var sub *wot.Subscription
+				var err error
+				if target.Kind == string(td.Properties) {
+					sub, err = thing.ObserveProperty(ctx, target.Name)
+				} else {
+					sub, err = thing.SubscribeEvent(ctx, target.Name)
+				}
+				if err == nil {
+					if !send(liveMessage{liveTarget: target, Status: "connected"}) {
+						sub.Close()
+						return
+					}
+					for {
+						value, err := sub.Next()
+						if err != nil {
+							break
+						}
+						retry = time.Second
+						if !send(liveMessage{liveTarget: target, Status: "value", Value: value}) {
+							sub.Close()
+							return
+						}
+					}
+					sub.Close()
+				}
+				if ctx.Err() != nil || !send(liveMessage{liveTarget: target, Status: "disconnected"}) {
 					return
 				}
-				if !send(liveMessage{liveTarget: target, Status: "value", Value: value}) {
+				timer := time.NewTimer(retry)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
 					return
+				case <-timer.C:
 				}
+				retry = min(retry*2, 30*time.Second)
 			}
 		}(target)
 	}
@@ -194,7 +208,9 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 		if _, err := w.Write(data); err != nil {
 			return false
 		}
-		return rc.Flush() == nil
+		err := rc.Flush()
+		_ = rc.SetWriteDeadline(time.Time{})
+		return err == nil
 	}
 	if !write([]byte(": live\n\n")) {
 		return
@@ -216,6 +232,7 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 	}
 	emit := func(m liveMessage) bool {
 		if !current() {
+			write([]byte("data: {\"status\":\"changed\"}\n\n"))
 			return false
 		}
 		raw, err := json.Marshal(m)
@@ -244,7 +261,11 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		case <-ticker.C:
-			if !current() || !write([]byte(": heartbeat\n\n")) {
+			if !current() {
+				write([]byte("data: {\"status\":\"changed\"}\n\n"))
+				return
+			}
+			if !write([]byte(": heartbeat\n\n")) {
 				return
 			}
 		}
