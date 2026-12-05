@@ -6,11 +6,11 @@ Run the embedded panel with Go 1.23 or later.
 go run ./cmd/wot
 ```
 
-Open `http://127.0.0.1:8080/`. The default listener accepts its exact literal loopback Host. With no management token set, the directory is read-only and device control is disabled. Start the server with a strong, freshly generated `WOT_PANEL_TOKEN` to enable registration. Enter it on the **登录 WoT 注册中心** screen. The panel retains the token in page memory until logout, authorization failure, reload or close. Without a configured token, the panel opens the read-only directory automatically. The server requires it on all directory and management requests while configured.
+Open `http://127.0.0.1:8080/`. The default listener accepts its exact literal loopback Host. With no management token set, the directory is read-only and device control is disabled. Start the server with a strong, freshly generated `WOT_PANEL_TOKEN` to enable registration. Enter it on the **登录 WoT 注册中心** screen. The panel keeps the management token in per-tab session storage so a refresh can revalidate it. It clears the token on logout or authorization failure, and the browser normally clears it when the tab closes. Scripts on the same origin can access this storage. Use a dedicated panel origin and a trusted LAN, especially with private HTTP. Without a configured token, the panel opens the read-only directory automatically. The server requires it on all directory and management requests while configured.
 
 The directory keeps its standard endpoints and response formats. `GET /things` lists descriptions, `POST /things` creates an anonymous Thing, and `/things/{id}` handles get, identified upsert, merge patch and delete. Use a URL-encoded Thing ID for the path segment. Entries are in memory with the existing directory limits (1,024 entries, 1 MiB per description and 16 MiB of descriptions overall). Restarting the process clears registrations.
 
-The panel lists and searches descriptions, edits registration JSON, and groups properties, actions and event descriptions. It renders boolean and enum selectors, number and text fields, and a JSON editor for complex inputs. Device status starts as unchecked, reflects interaction results and shows when an operation cannot reach an available device. Event definitions are displayed as metadata.
+The panel lists and searches devices by source, opens a separate device detail page, and reads temperature on entry. The time shown is the panel read time because the property API does not provide a device report timestamp. Importing and editing TD JSON are under advanced settings. Properties, actions and event descriptions are grouped in the detail view. It renders boolean and enum selectors, number and text fields, and a JSON editor for complex inputs. Device status starts as unchecked, reflects interaction results and shows when an operation cannot reach an available device. Event definitions are displayed as metadata.
 
 ## Configure device control
 
@@ -104,6 +104,7 @@ Property reads and writes and action invocation require the management token. So
 
 | Request | Successful response |
 | --- | --- |
+| `GET /api/sources` | Map of configured Thing IDs to gateway origins for grouping. |
 | `GET /api/things/{id}` | `{"enabled":true}` for a registered and configured source. This checks configuration without contacting the source. |
 | `GET /api/things/{id}/properties/{name}` | `{"value":…}` |
 | `PUT /api/things/{id}/properties/{name}` | `204 No Content` |
@@ -132,4 +133,4 @@ printf '%s\n' "$demo_dir/fixture.json"
 WOT_BROWSER_FIXTURE="$demo_dir/fixture.json" go test ./api -run '^TestPanelBrowserFixture$' -count=1 -timeout 4m
 ```
 
-Open the manifest’s `url` in a browser. Enter its synthetic `token` on the login screen. To register each Thing, paste the manifest's `plug` and `sensor` JSON objects separately into **注册设备**. Read the plug's `on` property, write `true`, and read it again before invoking `reset`. The sensor reads `21.5 °C` and offers no write control. Narrow the browser to a phone-sized viewport and search for `sensor`.
+Open the manifest’s `url` in a browser. Enter its synthetic `token` on the login screen. To register each Thing, paste the manifest's `plug` and `sensor` JSON objects separately into **高级设置 → 手动导入 TD**. Read the plug's `on` property, write `true`, and read it again before invoking `reset`. The sensor reads `21.5 °C` and offers no write control. Narrow the browser to a phone-sized viewport and search for `sensor`.

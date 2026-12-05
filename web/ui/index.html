@@ -20,27 +20,35 @@
   </main>
   <div id="panel" hidden>
     <header class="topbar">
-      <strong>WoT 注册中心</strong>
-      <div class="top-actions">
+      <div class="container nav">
+        <a class="brand" href="#/"><span aria-hidden="true">◆</span> WoT 注册中心</a>
+        <nav aria-label="主导航"><a class="nav-current" href="#/" aria-current="page">设备</a></nav>
         <button id="logout" type="button" class="quiet" hidden>退出登录</button>
-        <button id="new" type="button" class="accent" hidden>注册设备</button>
       </div>
     </header>
-    <div class="workspace">
-      <aside aria-label="设备列表">
-        <label class="search">搜索设备 <input id="search" type="search" placeholder="名称或 Thing ID"></label>
-        <p id="count" class="muted" aria-live="polite"></p>
-        <nav id="list"></nav>
-      </aside>
-      <main>
-        <p id="announcement" role="status" hidden></p>
-        <section id="detail"></section>
-      </main>
-    </div>
+    <main class="container">
+      <p id="announcement" role="alert" hidden></p>
+      <section id="overview" aria-labelledby="devices-title">
+        <div class="page-header">
+          <div><h1 id="devices-title">设备</h1><p id="count" class="muted" aria-live="polite"></p></div>
+          <button id="refresh-list" type="button">刷新列表</button>
+        </div>
+        <label class="search" for="search">搜索设备
+          <input id="search" type="search" placeholder="名称或来源">
+        </label>
+        <div id="list"></div>
+        <details id="advanced" class="advanced" hidden>
+          <summary>高级设置</summary>
+          <p class="muted">手动导入只添加设备描述。设备控制需要管理员配置受信任来源。</p>
+          <button id="new" type="button">手动导入 TD</button>
+        </details>
+      </section>
+      <section id="detail" hidden></section>
+    </main>
   </div>
-  <dialog id="registry-dialog">
+  <dialog id="registry-dialog" aria-labelledby="registry-title">
     <form id="registry-form">
-      <h2>Thing Description</h2>
+      <h2 id="registry-title">手动导入 TD</h2>
       <label for="description">TD JSON</label>
       <textarea id="description" rows="12" required spellcheck="false"></textarea>
       <p id="registry-error" role="alert" hidden></p>

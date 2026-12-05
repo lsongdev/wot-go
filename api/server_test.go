@@ -38,7 +38,7 @@ type fixture struct {
 	mode   atomic.Value
 }
 
-func mockThing(t *testing.T, sensor bool) *fixture {
+func mockThing(t *testing.T, id string, sensor bool) *fixture {
 	t.Helper()
 	f := new(fixture)
 	var handler http.Handler
@@ -63,9 +63,9 @@ func mockThing(t *testing.T, sensor bool) *fixture {
 	}))
 	t.Cleanup(server.Close)
 
-	id, title, scheme, protocol := plugID, "Synthetic plug", "bearer", "https"
+	title, scheme, protocol := "Synthetic plug", "bearer", "https"
 	if sensor {
-		id, title, scheme, protocol = sensorID, "Synthetic sensor", "nosec", "http"
+		title, scheme, protocol = "Synthetic sensor", "nosec", "http"
 	}
 	desc := td.New(title)
 	for name, value := range map[string]any{
@@ -152,7 +152,12 @@ func mockThing(t *testing.T, sensor bool) *fixture {
 
 func setup(t *testing.T) (*httptest.Server, *fixture, *fixture) {
 	t.Helper()
-	plug, sensor := mockThing(t, false), mockThing(t, true)
+	return setupWithIDs(t, plugID, sensorID)
+}
+
+func setupWithIDs(t *testing.T, switchID, temperatureID string) (*httptest.Server, *fixture, *fixture) {
+	t.Helper()
+	plug, sensor := mockThing(t, switchID, false), mockThing(t, temperatureID, true)
 	panel, err := api.New(panelToken, []api.Source{plug.source, sensor.source})
 	if err != nil {
 		t.Fatal(err)
@@ -207,6 +212,14 @@ func TestRegistryPanel(t *testing.T) {
 		t.Fatal("embedded same-origin panel did not load")
 	}
 	request(t, server, "GET", "/things", "", nil, nil, 401)
+	request(t, server, "GET", "/api/sources", "", nil, nil, 401)
+	groupJSON, _ := request(t, server, "GET", "/api/sources", panelToken, nil, nil, 200)
+	var groups map[string]string
+	if err := json.Unmarshal(groupJSON, &groups); err != nil ||
+		len(groups) != 2 || groups[plugID] != strings.TrimSuffix(plug.source.URL, "/thing") ||
+		groups[sensorID] != strings.TrimSuffix(sensor.source.URL, "/thing") {
+		t.Fatalf("source grouping: %s (%v)", groupJSON, err)
+	}
 	plugPath, sensorPath := "/things/"+url.PathEscape(plugID), "/things/"+url.PathEscape(sensorID)
 	on, temp := "/api"+plugPath+"/properties/on", "/api"+sensorPath+"/properties/temperature"
 	request(t, server, "PUT", plugPath, "", plug.td, nil, 401)
@@ -338,9 +351,15 @@ func TestPanelBrowserFixture(t *testing.T) {
 	if filename == "" {
 		t.Skip("set WOT_BROWSER_FIXTURE to an output path to run the interactive fixture")
 	}
-	server, plug, sensor := setup(t)
+	server, plug, sensor := setupWithIDs(t, "urn:mihome-go:fixture:plug", "urn:zigbee-go:fixture:sensor")
+	readOnly, err := api.New("", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := httptest.NewServer(web.Handler(readOnly))
+	t.Cleanup(public.Close)
 	data, err := json.Marshal(map[string]any{
-		"url": server.URL, "token": panelToken,
+		"url": server.URL, "token": panelToken, "readOnlyURL": public.URL,
 		"plug": plug.td, "sensor": sensor.td,
 	})
 	if err != nil {

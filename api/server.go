@@ -53,6 +53,7 @@ func New(token string, sources []Source) (*Server, error) {
 	dir := s.registry.Handler(nil)
 	mux.Handle("/things", dir)
 	mux.Handle("/things/", dir)
+	mux.HandleFunc("GET /api/sources", s.sourceGroups)
 	mux.HandleFunc("GET /api/things/{id}", s.status)
 	mux.HandleFunc("GET /api/things/{id}/properties/{name}", s.interact(td.Properties, readProperty))
 	mux.HandleFunc("HEAD /api/things/{id}/properties/{name}", func(w http.ResponseWriter, _ *http.Request) {
@@ -101,6 +102,16 @@ func sameRequestOrigin(r *http.Request) bool {
 	}
 	return err == nil && u.Scheme == scheme && strings.EqualFold(u.Host, r.Host) &&
 		u.Path == "" && u.RawPath == "" && u.Opaque == "" && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == ""
+}
+
+// sourceGroups returns configured Thing IDs and their gateway origin.
+func (s *Server) sourceGroups(w http.ResponseWriter, _ *http.Request) {
+	groups := make(map[string]string, len(s.sources))
+	for id, source := range s.sources {
+		address, _ := url.Parse(source.address) // validated by bind
+		groups[id] = address.Scheme + "://" + address.Host
+	}
+	respond(w, http.StatusOK, groups)
 }
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
