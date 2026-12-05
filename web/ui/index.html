@@ -8,31 +8,36 @@
   <script type="module" src="/panel.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <strong>WoT 注册中心</strong>
-    <div class="top-actions">
-      <button id="access" type="button" class="quiet">访问令牌</button>
-      <button id="new" type="button" class="accent">注册设备</button>
-    </div>
-  </header>
-  <div class="workspace">
-    <aside aria-label="设备列表">
-      <label class="search">搜索设备 <input id="search" type="search" placeholder="名称或 Thing ID"></label>
-      <p id="count" class="muted" aria-live="polite"></p>
-      <nav id="list"></nav>
-    </aside>
-    <main>
-      <p id="announcement" role="status" hidden></p>
-      <section id="detail"></section>
-    </main>
-  </div>
-  <dialog id="access-dialog">
-    <form id="access-form">
-      <h2>访问令牌</h2>
-      <label>管理令牌 <input id="token" type="password" autocomplete="off"></label>
-      <div class="buttons"><button type="button" data-close>取消</button><button class="accent">连接</button></div>
+  <main id="login" class="login">
+    <form id="login-form" class="login-card" aria-labelledby="login-title">
+      <h1 id="login-title">登录 WoT 注册中心</h1>
+      <label for="token">管理令牌</label>
+      <input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="login-message">
+      <button id="login-submit" class="accent" disabled>登录</button>
+      <p id="login-message" role="status">正在检查访问权限…</p>
+      <button id="retry" type="button" hidden>重试连接</button>
     </form>
-  </dialog>
+  </main>
+  <div id="panel" hidden>
+    <header class="topbar">
+      <strong>WoT 注册中心</strong>
+      <div class="top-actions">
+        <button id="logout" type="button" class="quiet" hidden>退出登录</button>
+        <button id="new" type="button" class="accent" hidden>注册设备</button>
+      </div>
+    </header>
+    <div class="workspace">
+      <aside aria-label="设备列表">
+        <label class="search">搜索设备 <input id="search" type="search" placeholder="名称或 Thing ID"></label>
+        <p id="count" class="muted" aria-live="polite"></p>
+        <nav id="list"></nav>
+      </aside>
+      <main>
+        <p id="announcement" role="status" hidden></p>
+        <section id="detail"></section>
+      </main>
+    </div>
+  </div>
   <dialog id="registry-dialog">
     <form id="registry-form">
       <h2>Thing Description</h2>

@@ -1,6 +1,7 @@
 const locale = document.documentElement.lang;
 const $ = id => document.getElementById(id);
 let token = '';
+let session = 0;
 let things = [];
 let selected = '';
 let selection = 0;
@@ -21,21 +22,78 @@ function button(label, fn) {
   b.addEventListener('click', fn);
   return b;
 }
-async function request(path, method = 'GET', body) {
+async function request(path, method = 'GET', body, probeToken) {
+  const current = session;
+  const credential = probeToken ?? token;
   const headers = { Accept: 'application/json' };
-  if (token) headers.Authorization = 'Bearer ' + token;
+  if (credential) headers.Authorization = 'Bearer ' + credential;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
   const response = await fetch(path, {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body),
-    redirect: 'error', credentials: 'omit',
-  });
+    redirect: 'error', credentials: 'omit', signal: controller.signal,
+  }).finally(() => clearTimeout(timeout));
+  if (probeToken === undefined && current !== session) throw new Error('登录状态已变更。');
   if (!response.ok) {
+    if (probeToken === undefined && response.status === 401) showLogin('登录已失效，请重新输入管理令牌。');
     const data = await response.json().catch(() => ({}));
     const error = new Error(data.error || data.detail || `HTTP ${response.status}`);
     error.status = response.status;
     throw error;
   }
   return response;
+}
+function showLogin(text = '') {
+  token = '';
+  ++session;
+  ++selection;
+  things = [];
+  selected = '';
+  $('search').value = '';
+  $('list').replaceChildren();
+  $('detail').replaceChildren();
+  $('count').textContent = '';
+  message($('announcement'), '');
+  $('registry-dialog').close();
+  $('description').value = '';
+  $('panel').hidden = true;
+  $('login').hidden = false;
+  $('retry').hidden = true;
+  $('login-submit').disabled = false;
+  $('token').value = '';
+  message($('login-message'), text, Boolean(text));
+  $('token').focus();
+}
+async function checkAccess(credential = '') {
+  const anonymous = credential === '';
+  const submit = $('login-submit');
+  submit.disabled = true;
+  $('retry').hidden = true;
+  message($('login-message'), '正在检查访问权限…');
+  try {
+    const list = await (await request('/things', 'GET', undefined, credential)).json();
+    if (!Array.isArray(list)) throw new Error('Invalid registry response');
+    token = credential;
+    ++session;
+    $('token').value = '';
+    $('logout').hidden = anonymous;
+    $('new').hidden = anonymous;
+    $('login').hidden = true;
+    $('panel').hidden = false;
+    await renderThings(list);
+  } catch (error) {
+    if (error.status === 401) {
+      if (!anonymous) $('token').value = '';
+      message($('login-message'), anonymous ? '' : '管理令牌无效，请重试。', !anonymous);
+      if (!anonymous) $('token').focus();
+    } else {
+      message($('login-message'), '暂时无法连接注册中心，请重试。', true);
+      $('retry').hidden = !anonymous;
+    }
+  } finally {
+    submit.disabled = !$('retry').hidden;
+  }
 }
 function renderList() {
   const needle = $('search').value.toLocaleLowerCase(locale).trim();
@@ -48,26 +106,27 @@ function renderList() {
     return el;
   }));
 }
-async function refresh(preferred = selected) {
-  try {
-    things = await (await request('/things')).json();
-    const td = things.find(d => d.id === preferred) || things[0];
-    if (td) {
-      await showThing(td);
-    } else {
-      ++selection;
-      selected = '';
-      renderList();
-      $('detail').replaceChildren(node('h1', '暂无已注册设备'));
-    }
-    message($('announcement'), '');
-  } catch (error) {
-    things = [];
-    selected = '';
+async function renderThings(list, preferred = selected) {
+  things = list;
+  const td = things.find(d => d.id === preferred) || things[0];
+  if (td) {
+    await showThing(td);
+  } else {
     ++selection;
+    selected = '';
     renderList();
-    $('detail').replaceChildren();
-    message($('announcement'), error.message, true);
+    $('detail').replaceChildren(node('h1', '暂无已注册设备'));
+  }
+}
+async function refresh(preferred = selected) {
+  const current = session;
+  try {
+    const list = await (await request('/things')).json();
+    if (current !== session) return;
+    message($('announcement'), '');
+    await renderThings(list, preferred);
+  } catch (error) {
+    if (current === session) message($('announcement'), error.message, true);
   }
 }
 function inputFor(schema, label) {
@@ -177,7 +236,8 @@ async function showThing(td) {
       message($('announcement'), error.message, true);
     }
   }));
-  hero.append(health, edits);
+  hero.append(health);
+  if (token) hero.append(edits);
   $('detail').replaceChildren(hero);
   const base = '/api/things/' + encodeURIComponent(td.id);
   let enabled = false;
@@ -203,13 +263,11 @@ function edit(td) {
 }
 $('new').addEventListener('click', () => edit(null));
 $('search').addEventListener('input', renderList);
-$('access').addEventListener('click', () => $('access-dialog').showModal());
-$('access-form').addEventListener('submit', event => {
+$('logout').addEventListener('click', () => showLogin());
+$('retry').addEventListener('click', () => checkAccess());
+$('login-form').addEventListener('submit', event => {
   event.preventDefault();
-  token = $('token').value;
-  $('token').value = '';
-  $('access-dialog').close();
-  refresh();
+  if (!$('login-submit').disabled) checkAccess($('token').value);
 });
 for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', () => b.closest('dialog').close());
 $('registry-form').addEventListener('submit', async event => {
@@ -232,4 +290,4 @@ $('registry-form').addEventListener('submit', async event => {
     save.disabled = false;
   }
 });
-refresh();
+checkAccess();
