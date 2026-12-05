@@ -32,6 +32,7 @@ type Source struct {
 type binding struct {
 	address        string
 	client         *wot.Client
+	liveClient     *wot.Client
 	credentialJSON []byte
 }
 
@@ -42,6 +43,7 @@ const (
 	readProperty  operation = "read"
 	writeProperty operation = "write"
 	invokeAction  operation = "action"
+	observe       operation = "observe"
 )
 
 var errPolicy = errors.New("device request is outside the configured policy")
@@ -99,7 +101,12 @@ func bind(source Source) (binding, error) {
 			return nil
 		},
 	}
-	b := binding{address: u.String(), client: client}
+	streamTransport := transport.Clone()
+	streamTransport.MaxConnsPerHost = 64
+	streamTransport.MaxIdleConnsPerHost = 2
+	streamClient := *client
+	streamClient.HTTPClient = &http.Client{Transport: allowedTransport{streamTransport, withinSource, source.Bearer}}
+	b := binding{address: u.String(), client: client, liveClient: &streamClient}
 	if source.Bearer != "" {
 		encoded, err := json.Marshal(source.Bearer)
 		if err != nil {
@@ -138,7 +145,7 @@ func (t allowedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	op, _ := r.Context().Value(operationKey{}).(operation)
 	switch {
-	case op == readProperty && r.Method == http.MethodGet,
+	case (op == readProperty || op == observe) && r.Method == http.MethodGet,
 		op == writeProperty && (r.Method == http.MethodPut || r.Method == http.MethodPatch),
 		op == invokeAction && r.Method == http.MethodPost:
 	default:

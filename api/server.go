@@ -30,6 +30,7 @@ type Server struct {
 	owners   map[string]string
 	token    string
 	handler  http.Handler
+	liveSlots chan struct{}
 }
 
 // New builds a bounded, in-memory registry. With an empty management token
@@ -43,7 +44,7 @@ func NewWithGateways(token string, sources []Source, gateways []GatewaySource) (
 	if strings.TrimSpace(token) != token || (token == "" && len(sources)+len(gateways) > 0) {
 		return nil, errors.New("device sources require a nonempty management token")
 	}
-	s := &Server{token: token, sources: make(map[string]binding), gateways: make(map[string]*gatewayBinding), owners: make(map[string]string)}
+	s := &Server{liveSlots: make(chan struct{}, 128), token: token, sources: make(map[string]binding), gateways: make(map[string]*gatewayBinding), owners: make(map[string]string)}
 	for i, source := range sources {
 		if source.Bearer != "" && source.Bearer == token {
 			return nil, errors.New("management and device tokens must differ")
@@ -71,6 +72,7 @@ func NewWithGateways(token string, sources []Source, gateways []GatewaySource) (
 	mux.HandleFunc("POST /api/gateways/{name}/sync", s.syncGateway)
 	mux.HandleFunc("GET /api/sources", s.sourceGroups)
 	mux.HandleFunc("GET /api/things/{id}", s.status)
+	mux.HandleFunc("GET /api/things/{id}/live", s.live)
 	mux.HandleFunc("GET /api/things/{id}/properties/{name}", s.interact(td.Properties, readProperty))
 	mux.HandleFunc("HEAD /api/things/{id}/properties/{name}", func(w http.ResponseWriter, _ *http.Request) {
 		fail(w, http.StatusMethodNotAllowed, "Use GET to read a property.")

@@ -172,3 +172,7 @@ mobile and desktop layouts against a synthetic same-origin API, including
 login, gateway synchronization, search, property read/write, action calls,
 managed-record restrictions and logout. Playwright is a CI-only development
 dependency, not a deployed asset.
+
+## Live device streams
+
+The authenticated GET `/api/things/{id}/live` multiplexes advertised SSE property observations and event subscriptions. It accepts no upstream URL or credentials. Messages contain `kind`, `name`, `status` and `value`; `connected`, `disconnected` and `value` distinguish subscription lifecycle from device state. Streams are live-only, limited to 32 affordances per view, 128 upstream subscriptions per server and five minutes per connection. Heartbeats and bounded writes prevent idle or slow clients from monopolizing resources. The browser reconnects and reads current property values after reconnect; missed events are not replayed. A changed or removed TD terminates the view. Ordinary HTTP operations use a separate connection pool.
