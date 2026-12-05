@@ -11,11 +11,13 @@ smart-home platform, or proprietary device model.
   form defaults, DataSchema and security definition validation.
 - HTTP Consumer: JSON property read/write and synchronous action invocation.
 - HTTP Exposer: generated TD and JSON property/action routes.
+- ThingSet: one HTTP mount for a gateway's dynamically registered Things.
 - SSE: live property observation and event subscription on both client and server.
 - Discovery: HTTP direct and well-known TD retrieval.
-- Directory: in-memory Things API CRUD/list and client.
+- Directory and panel: in-memory Things API, client, and a web panel for
+  explicitly configured sources.
 - Thing Model: official schema validation and basic template instantiation.
-- Planned: independent interoperability, gateway integration, DNS-SD, advanced directory APIs and model inheritance. See the [roadmap](docs/roadmap.md) for the complete backlog.
+- Planned: independent interoperability, broader gateway coverage, DNS-SD, advanced directory APIs and model inheritance. See the [roadmap](docs/roadmap.md) for the complete backlog.
 
 The SDK has one third-party Go dependency (jsonschema/v5). Full WoT
 conformance and independent interoperability testing are still pending.
@@ -27,7 +29,8 @@ go run ./cmd/wot
 ```
 
 The embedded panel serves the in-memory Things directory and can operate on
-explicitly configured devices. See the [registry panel guide](docs/registry-panel.md)
+explicitly configured devices. Gateways serve their own Thing Descriptions and
+interaction endpoints, for example through ThingSet. See the [registry panel guide](docs/registry-panel.md)
 for configuration and a two-device loopback demo.
 
 ## Consume a Thing
@@ -74,6 +77,17 @@ http.Handler snapshot for mounting in an existing HTTP server. The SDK
 derives access flags and forms from the registered handlers. The example
 uses nosec on loopback only; authenticated Things require an HTTPS
 public URL and an application authorization callback.
+
+## Expose a gateway's devices
+
+Create a `NewThingSet("https://gateway.local/things")` and mount it at
+`/things/` without stripping the path. Create one Exposer per device, e.g.
+`https://gateway.local/things/lamp-1` with a stable absolute TD id, then call
+`Register` after adding the handlers. Use `Replace` to change affordances
+without changing device identity and `Unregister` to remove a device by TD id.
+Existing streams end when a Thing is replaced or removed. Each Thing keeps
+its own authorization. See the [gateway integration notes](docs/design.md#gateway-integration)
+for directory registration and mappings for Zigbee and Mi Home.
 
 ## Observe properties and subscribe to events
 

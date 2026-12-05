@@ -131,8 +131,8 @@ Unchecked tasks below are not implemented or independently verified.
   appropriate response semantics; do not confuse accepted with completed.
 - [ ] Expand response/media handling, additional responses and non-JSON
   encodings according to the HTTP binding and actual device needs.
-- [ ] Support safe dynamic Thing registration/removal for changing gateway
-  topology without breaking active requests or leaving stale subscriptions.
+- [x] Support dynamic gateway topology with ThingSet registration, replacement
+  and removal. Clients can refetch and resubscribe after replacement.
 - [ ] Review callback error mapping, method/route handling, resource limits,
   context cancellation and graceful shutdown.
 - [ ] Consider a small transport binding interface when a second binding is
@@ -166,8 +166,9 @@ Unchecked tasks below are not implemented or independently verified.
   to HomeKit services, with stable IDs, confirmed state and availability.
 - [ ] MCP adapter: list/describe Things, read/write properties and invoke
   actions using DataSchema; enforce authorization and scope device operations.
-- [ ] Generic Web UI: render controls from TD types and semantic annotations,
-  subscribe to live values and expose errors/availability.
+- [x] Registry panel: render controls from TD types for explicitly approved
+  sources and display interaction errors.
+- [ ] Extend the panel with live subscriptions and broader semantic mappings.
 - [ ] Consider Matter Controller and Bridge as separate adapters, not SDK
   dependencies. No commitment to implement a Matter stack in this repository.
 

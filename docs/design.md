@@ -96,6 +96,42 @@ Discovery provides direct and well-known HTTP retrieval using the existing Consu
 
 The tm package embeds the unmodified official REC1.1 TM schema, validates offline and derives TDs from self-contained models with placeholders, instance security and communication metadata, and optional affordances. It does not overwrite existing model constraints or resolve external references. tm:ref and tm:extends are rejected during instantiation, not ignored. Independent standard fixture and interoperability tests are still pending.
 
+## Gateway integration
+
+A gateway can mount a ThingSet at its public path (e.g. `/things/`) and
+register one completed Exposer per device. Register, Replace and Unregister
+may run while HTTP requests are being served. Replacement keeps the same
+public path and TD id and ends existing streams; a consumer can refetch the
+TD and subscribe again. Removing a Thing stops its routes and cancels open
+requests. This does not undo a device operation already sent.
+
+ThingSet deliberately does not serve a public list. Gateways that expose
+discovery can register the generated TD in an explicitly authorized Thing
+Description Directory, using Put on registration or replacement and Delete
+on removal. Successful directory registration is not permission to control a
+device. Origin policies, TLS and request authorization stay in force.
+
+| Concern | zigbee-go adapter | mihome-go adapter |
+| --- | --- | --- |
+| Stable TD identity | Use gateway instance + IEEE address, not the changing Zigbee network address. | Use gateway instance + MIoT device ID, not its name or home label. |
+| Device capabilities | Map ZCL/exposes by endpoint; preserve separate services when a device has multiple endpoints. | Map the MIoT spec's service and property IDs, types, unit and access flags. |
+| State and events | Read the gateway state; publish confirmed device updates, and emit button presses as discrete events. | Read current MIoT state; publish changes from events where enabled, or use bounded polling only for readable properties. |
+| Writes | Map to a gateway command and distinguish delivery from confirmed state. | Map to an MIoT write; publish observed or read-back values, not the intended value. |
+
+The initial common fixture uses a boolean `on` property, not device-specific
+property IDs. Real adapters must attach agreed semantic annotations or use
+an explicit mapping: arbitrary TD keys do not guarantee semantic equivalence.
+After a source disconnect, read fresh state before forwarding normal live
+updates; do not replay transient button events or present stale values as
+confirmed. Cloud-dependent Mi Home events are optional and must not prevent
+a Zigbee device working. Start with one light and one plug; no lock, heater,
+camera, pairing or admin routes are needed for this first integration.
+
+The integration test drives two simulated sources through the same HTTP
+Consumer and Thing Description Directory, and verifies state confirmation,
+subscription cancellation and removal. This is not hardware or independent
+WoT implementation verification.
+
 ## Roadmap
 
 See [roadmap.md](roadmap.md) for the prioritized backlog, remaining specification
