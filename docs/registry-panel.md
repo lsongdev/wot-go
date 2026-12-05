@@ -10,7 +10,7 @@ Open `http://127.0.0.1:8080/`. The default listener accepts its exact literal lo
 
 The directory keeps its standard endpoints and response formats. `GET /things` lists descriptions, `POST /things` creates an anonymous Thing, and `/things/{id}` handles get, identified upsert, merge patch and delete. Use a URL-encoded Thing ID for the path segment. Entries are in memory with the existing directory limits (1,024 entries, 1 MiB per description and 16 MiB of descriptions overall). Restarting the process clears registrations.
 
-The panel has three pages: Devices, Sources and Directory. Devices are grouped by origin with search and binding filters. Device detail loads readable HTTP JSON properties with at most four concurrent requests; it separates controls, reported readings, actions and device information. Boolean read/write properties use a switch after the initial read, other values use schema-driven inputs. Read timestamps are panel read times, not device report times. Sources displays configured bindings, not online status. Directory manages import, edit and removal of TD records. Event definitions are displayed as metadata because the management API has no SSE proxy yet. All assets are embedded, dependency-free ES modules; the CSP and credential handling remain unchanged.
+The panel has three pages: Devices, Sources and Directory. Devices are grouped by origin with search and binding filters. Device detail loads readable HTTP JSON properties with at most four concurrent requests; it separates controls, reported readings, actions and device information. Boolean read/write properties use a switch after the initial read, other values use schema-driven inputs. Read timestamps are panel read times, not device report times. Sources displays configured bindings, not online status. Directory manages import, edit and removal of TD records. Observable properties update live; the Events section records up to 100 notifications received while the detail page is open. Event definitions without supported SSE forms remain visible as metadata. All assets are embedded, dependency-free ES modules; the CSP and credential handling remain unchanged.
 
 ## Configure device control
 
@@ -32,7 +32,7 @@ Pass `-config ./panel.json` with a separate binding for each approved Thing. Thi
 }
 ```
 
-The operator supplies the exact Thing ID and the document URL as a base for form resolution. The panel uses the registered description from memory. It never fetches the document at the configured URL. The form URL must match the configured scheme, hostname and effective port, and its path must equal the configured path or sit beneath it. Use a dedicated path per source to limit which upstream routes an approved description can select. URLs with credentials, queries, fragments or ambiguous paths are rejected. Only GET is allowed for property reads, PUT or PATCH for writes, and POST for action invocation.
+The operator supplies the exact Thing ID and the document URL as a base for form resolution. The panel uses the registered description from memory. It never fetches the document at the configured URL. The form URL must match the configured scheme, hostname and effective port, and its path must equal the configured path or sit beneath it. Use a dedicated path per source to limit which upstream routes an approved description can select. URLs with credentials, queries, fragments or ambiguous paths are rejected. Only GET is allowed for property reads and SSE subscriptions, PUT or PATCH for writes, and POST for action invocation.
 
 A DNS hostname requires a fixed `ip` so connections go to an operator-selected address. HTTPS verifies the configured hostname against the system trust store or the optional CA file. Relative CA paths resolve beside the config file. Unauthenticated HTTP is accepted only for literal loopback sources. For protected HTTPS sources the Consumer sends the source-specific bearer using the TD’s bearer declaration. The panel never forwards the browser’s authorization header, cookies or arbitrary requests. It ignores environment proxy settings and blocks redirects. Keep credentials out of TD documents, including their extensions and forms. Upstream credentials are supplied only in the server configuration environment and may differ between Things.
 
@@ -109,6 +109,7 @@ Property reads and writes and action invocation require the management token. So
 | `GET /api/things/{id}/properties/{name}` | `{"value":…}` |
 | `PUT /api/things/{id}/properties/{name}` | `204 No Content` |
 | `POST /api/things/{id}/actions/{name}` | `{"value":…}` |
+| `GET /api/things/{id}/live` | Authenticated SSE stream of property and event notifications. |
 
 Authorization, source restrictions, invalid values and unavailable sources produce a JSON error. Directory-specific validation continues to use the standard directory responses.
 
@@ -165,14 +166,34 @@ a nonzero `X-WoT-Skipped` count preserves existing records. Conflicts with
 manual records or another gateway are rejected. Gateway-owned records cannot
 be edited or removed through manual directory operations. Remove the old
 manual source configuration and registration before moving that ID to a
-collection. Registrations are in memory; the CLI reconstructs gateway-managed records on restart. Failed or partial collections preserve prior records. The Sources page shows last successful synchronization, skipped count and synchronization errors; these are not device online status. The browser refreshes collection pages periodically when idle, without replacing an open device detail or edit dialog. mDNS and real-time management events remain pending.
+collection. Registrations are in memory; the CLI reconstructs gateway-managed records on restart. Failed or partial collections preserve prior records. The Sources page shows last successful synchronization, skipped count and synchronization errors; these are not device online status. The browser refreshes collection pages periodically when idle, without replacing an open device detail or edit dialog. mDNS and directory-wide event monitoring remain pending.
 
 The browser acceptance test in `web/tests/browser.mjs` exercises the
 mobile and desktop layouts against a synthetic same-origin API, including
 login, gateway synchronization, search, property read/write, action calls,
-managed-record restrictions and logout. Playwright is a CI-only development
+managed-record restrictions, live property/event updates, reconnect/readback, subscription cleanup and logout. Playwright is a CI-only development
 dependency, not a deployed asset.
 
 ## Live device streams
 
-The authenticated GET `/api/things/{id}/live` multiplexes advertised SSE property observations and event subscriptions. It accepts no upstream URL or credentials. Messages contain `kind`, `name`, `status` and `value`; `connected`, `disconnected` and `value` distinguish subscription lifecycle from device state. Streams are live-only, limited to 32 affordances per view, 128 upstream subscriptions per server and five minutes per connection. Heartbeats and bounded writes prevent idle or slow clients from monopolizing resources. The browser reconnects and reads current property values after reconnect; missed events are not replayed. A changed or removed TD terminates the view. Ordinary HTTP operations use a separate connection pool.
+The authenticated GET `/api/things/{id}/live` multiplexes advertised SSE property observations and event subscriptions. It accepts no upstream URL or credentials. Messages contain `kind`, `name`, `status` and `value`; `connected`, `disconnected` and `value` distinguish subscription lifecycle from device state. Streams are live-only, limited to 32 affordances per view, 128 upstream subscriptions per server and five minutes per connection. Heartbeats and bounded writes prevent idle or slow clients from monopolizing resources. The browser reconnects and reads current property values after reconnect; missed events are not replayed. A changed or removed TD terminates the stream with a change notice; return to the device list and refresh to load the new description. Individual upstream subscriptions retry independently with bounded exponential backoff. Ordinary HTTP operations use a separate connection pool.
+
+## Physical gateway acceptance checklist
+
+Synthetic CI validates the protocol and the browser, not the physical network.
+Use the [Mi Home adapter](https://github.com/lsongdev/mihome-go/pull/2) and
+[Zigbee adapter](https://github.com/lsongdev/zigbee-go/pull/4) branches with
+`wot.expose_all: true`, stable gateway identities, HTTPS origins, certificates
+and distinct credentials. Set the panel's trusted `gateways` entries to the
+actual addresses. Never put tokens in URLs or screenshots.
+
+- [ ] Both gateway collections synchronize at startup without manual TD import.
+- [ ] Compare eligible device/endpoint counts with the native UIs; verify excluded and shared devices do not appear.
+- [ ] Open a light or plug and change its state from the native UI or physical switch; verify WoT receives a live update without refresh.
+- [ ] Change the same property from WoT; verify the physical result and readback.
+- [ ] Open a Zigbee button's detail and press it repeatedly; verify each native event arrives in order and the UI retains the last 100 only.
+- [ ] Interrupt a gateway connection, then restore it; verify the subscription reconnects and reads current values, with an explicit possible-event-loss notice.
+- [ ] Add and remove an authorized test device; verify automatic directory reconciliation and cancellation of obsolete streams.
+- [ ] Navigate away or log out; verify live connections close. Check both native UIs remain functional throughout.
+
+Do not infer a device's physical state solely from connection or synchronization status.
