@@ -238,6 +238,7 @@ function devicesPage(page) {
   page.append(box('toolbar', search, filters), list);
   update();
 }
+const ownerOf = id => state.gateways.find(g => g.ids?.includes(id));
 function sourcesPage(page) {
   page.append(header('来源', '设备控制使用管理员配置的受信任网关', [button('刷新', refresh)]));
   if (state.sources === null) { page.append(empty('无法读取来源配置，请刷新。')); return; }
@@ -253,9 +254,14 @@ function sourcesPage(page) {
       finally { sync.disabled = false; }
     },'primary');
     sync.disabled = !state.token;
-    page.append(box('card stack compact',box('group-head',el('h2',gateway.name),sync),el('p',gateway.url,'mono muted'),badge(gateway.count + ' 个已同步设备')));
+    const card = box('card stack',box('group-head',box('stack compact',el('h2',gateway.name),el('p',gateway.url,'mono muted')),sync),badge(gateway.count + ' 个已同步设备'));
+    for (const id of gateway.ids || []) {
+      const d = state.things.find(t => t.id === id);
+      if (d) card.append(box('list-row',link(d.title,detailURL(id)),el('span',Object.keys(d.properties || {}).length+' 项属性','muted')));
+    }
+    page.append(card);
   }
-  const entries = Object.entries(state.sources);
+  const entries = Object.entries(state.sources).filter(([id])=>!ownerOf(id));
   const origins = new Map();
   for (const [id,origin] of entries) {
     if (!origins.has(origin)) origins.set(origin, []);
@@ -280,7 +286,9 @@ function registryPage(page) {
   const card = box('card list');
   for (const d of [...state.things].sort((a,b) => a.title.localeCompare(b.title, 'zh-CN'))) {
     const controls = box('toolbar');
-    if (state.token) controls.append(button('编辑', () => edit(d)), button('删除', () => remove(d), 'danger quiet'));
+    const owner = ownerOf(d.id);
+    if (owner) controls.append(badge(owner.name + ' · 自动同步'));
+    else if (state.token) controls.append(button('编辑', () => edit(d)), button('删除', () => remove(d), 'danger quiet'));
     card.append(box('list-row', box('stack compact grow', link(d.title, detailURL(d.id)), el('span', d.id, 'mono muted')), controls));
   }
   page.append(card);
@@ -374,7 +382,7 @@ function detailPage(page, thing, signal) {
     function showValue(v) {
       value.textContent = format(v,schema);
       msg(meta, '读取于 ' + new Date().toLocaleTimeString('zh-CN',{hour12:false}));
-      if (field && !field.input.matches(':focus')) field.set(v);
+      if (field && !field.input.matches(':focus') && !field.dirty) field.set(v);
       if (toggle && typeof v === 'boolean') {
         toggle.setAttribute('aria-checked',String(v));
         toggle.textContent = v ? '开启' : '关闭';
@@ -389,7 +397,7 @@ function detailPage(page, thing, signal) {
         const { data } = await request(endpoint,{signal});
         if (!signal.aborted) showValue(data.value);
       } catch (e) {
-        if (!signal.aborted) msg(meta,'读取失败：' + e.message,true);
+        if (!signal.aborted) { msg(meta,'读取失败：' + e.message,true); if (toggle) { toggle.removeAttribute('aria-checked'); toggle.textContent = '状态未知'; toggle.disabled = true; } }
       }
     }
     async function write(getValue) {
@@ -403,6 +411,7 @@ function detailPage(page, thing, signal) {
         await request(endpoint,{method:'PUT',body:payload,signal});
         if (!signal.aborted) {
           msg(status,'写入请求成功');
+          if (field) field.dirty = false;
           if (readable) await read(true);
         }
       } catch (e) { if (!signal.aborted) msg(status,e.message,true); }
@@ -422,6 +431,7 @@ function detailPage(page, thing, signal) {
         inputs.append(toggle);
       } else {
         field = fieldFor(schema,title);
+        field.input.addEventListener('input',()=>{field.dirty=true;});
         const save = button('写入',()=>write(()=>field.read()),'primary');
         field.input.disabled = save.disabled = !enabled;
         inputs.append(field.input,save);
@@ -470,7 +480,8 @@ function detailPage(page, thing, signal) {
   }
   const raw = el('details','','card');
   raw.append(el('summary','Thing Description'),el('pre',JSON.stringify(thing,null,2)));
-  if (state.token) raw.append(button('在目录中编辑',()=>edit(thing)));
+  if (state.token && !ownerOf(thing.id)) raw.append(button('在目录中编辑',()=>edit(thing)));
+  else if (ownerOf(thing.id)) raw.append(link('在来源页同步描述','#/sources'));
   right.append(raw);
   if (!left.childElementCount) left.append(empty('此设备没有可操作的属性或动作。'));
   columns.append(left,right);

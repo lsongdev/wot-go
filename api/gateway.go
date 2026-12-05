@@ -78,21 +78,24 @@ func (s *Server) directoryHandler() http.Handler {
 }
 
 type gatewayStatus struct {
-	Name  string `json:"name"`
-	URL   string `json:"url"`
-	Count int    `json:"count"`
+	Name  string   `json:"name"`
+	URL   string   `json:"url"`
+	Count int      `json:"count"`
+	IDs   []string `json:"ids"`
 }
 
 func (s *Server) gatewayList(w http.ResponseWriter, _ *http.Request) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	list := make([]gatewayStatus, 0, len(s.gateways))
-	counts := make(map[string]int)
-	for _, name := range s.owners {
-		counts[name]++
+	ids := make(map[string][]string)
+	for id, name := range s.owners {
+		ids[name] = append(ids[name], id)
 	}
 	for name, g := range s.gateways {
-		list = append(list, gatewayStatus{Name: name, URL: g.collection.address, Count: counts[name]})
+		owned := ids[name]
+		sort.Strings(owned)
+		list = append(list, gatewayStatus{Name: name, URL: g.collection.address, Count: len(owned), IDs: owned})
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	respond(w, http.StatusOK, list)

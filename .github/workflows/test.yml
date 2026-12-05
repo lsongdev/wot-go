@@ -44,3 +44,6 @@ jobs:
           node-version: '22'
       - run: node --input-type=module --check < web/ui/panel.js
       - run: node --test web/tests/*.test.mjs
+      - run: npm install --prefix web --no-save --no-package-lock playwright@1.51.1
+      - run: web/node_modules/.bin/playwright install --with-deps chromium
+      - run: node web/tests/browser.mjs

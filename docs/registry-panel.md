@@ -167,3 +167,9 @@ be edited or removed through manual directory operations. Remove the old
 manual source configuration and registration before moving that ID to a
 collection. Registrations are in memory; synchronize again after restart.
 Periodic synchronization, mDNS and real-time management events remain pending.
+
+The browser acceptance test in `web/tests/browser.mjs` exercises the
+mobile and desktop layouts against a synthetic same-origin API, including
+login, gateway synchronization, search, property read/write, action calls,
+managed-record restrictions and logout. Playwright is a CI-only development
+dependency, not a deployed asset.
