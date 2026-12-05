@@ -69,21 +69,21 @@ try {
   await page.getByRole('searchbox').fill('Living');
   await page.getByRole('link',{name:/Living room light/}).click();
   const toggle=page.getByRole('switch',{name:'开关'});
-  await page.waitForFunction(()=>document.querySelector('[role=switch]')?.getAttribute('aria-checked')==='false');
+  await page.locator('[role="switch"][aria-checked="false"]').waitFor();
   await page.getByText('21.5 °C',{exact:true}).waitFor();
   await toggle.click();
-  await page.waitForFunction(()=>document.querySelector('[role=switch]')?.getAttribute('aria-checked')==='true');
+  await page.locator('[role="switch"][aria-checked="true"]').waitFor();
   assert.equal(writes,1);
   await page.getByText('2 / 2 已订阅',{exact:true}).waitFor();
   power=false;
   publish({kind:'properties',name:'on_off',status:'value',value:false});
-  await page.waitForFunction(()=>document.querySelector('[role=switch]')?.getAttribute('aria-checked')==='false');
+  await page.locator('[role="switch"][aria-checked="false"]').waitFor();
   publish({kind:'events',name:'button',status:'value',value:'single click'});
   await page.getByText('single click',{exact:true}).waitFor();
   // Simulate a connection gap and a device changing while disconnected.
   for(const stream of streams) stream.end();
   power=true;
-  await page.waitForFunction(()=>document.querySelector('[role=switch]')?.getAttribute('aria-checked')==='true');
+  await page.locator('[role="switch"][aria-checked="true"]').waitFor();
   await page.getByText('2 / 2 已订阅',{exact:true}).waitFor();
   await page.getByRole('button',{name:'执行',exact:true}).click();
   await page.getByText('执行成功',{exact:true}).waitFor();
