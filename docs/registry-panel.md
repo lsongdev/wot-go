@@ -135,3 +135,35 @@ WOT_BROWSER_FIXTURE="$demo_dir/fixture.json" go test ./api -run '^TestPanelBrows
 ```
 
 Open the manifest’s `url` in a browser. Enter its synthetic `token` on the login screen. To register each Thing, paste the manifest's `plug` and `sensor` JSON objects separately into **目录 → 导入 TD**. Open the plug detail, wait for the initial read, switch it on and verify the refreshed reading before invoking `reset`. The sensor reads `21.5 °C` and offers no write control. Narrow the browser to a phone-sized viewport and search for `sensor`.
+
+## Synchronize a gateway collection
+
+For the automatic MIoT and Zigbee adapters, configure one collection per
+trusted gateway instead of one source per Thing:
+
+```json
+{
+  "gateways": [
+    {
+      "name": "zigbee",
+      "url": "https://gateway.example/things",
+      "ip": "192.0.2.10",
+      "token_env": "ZIGBEE_TOKEN",
+      "ca_file": "zigbee-ca.pem"
+    }
+  ]
+}
+```
+
+In **来源**, select **同步设备**. The server fetches the configured authenticated
+collection using the pinned IP and TLS policy, validates every TD and requires
+exactly one same-origin direct-child self link. It registers the descriptions
+and creates per-Thing path-restricted bindings. There is no arbitrary browser
+URL input, no automatic link traversal and no credential forwarding from the
+browser. A complete snapshot removes missing gateway-owned registrations;
+a nonzero `X-WoT-Skipped` count preserves existing records. Conflicts with
+manual records or another gateway are rejected. Gateway-owned records cannot
+be edited or removed through manual directory operations. Remove the old
+manual source configuration and registration before moving that ID to a
+collection. Registrations are in memory; synchronize again after restart.
+Periodic synchronization, mDNS and real-time management events remain pending.

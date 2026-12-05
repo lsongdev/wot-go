@@ -2,7 +2,7 @@ import { label, sourceName, format, supports, filterThings, groups } from './mod
 
 const $ = id => document.getElementById(id);
 const sessionKey = 'wot-panel-token';
-const state = { token: '', session: 0, things: [], sources: null, route: null, query: '', filter: '', loading: false };
+const state = { token: '', session: 0, things: [], sources: null, gateways: [], route: null, query: '', filter: '', loading: false };
 let pageScope = new AbortController();
 let editedID;
 const el = (tag, text = '', cls = '') => {
@@ -80,6 +80,7 @@ function showLogin(text = '') {
   state.token = '';
   state.things = [];
   state.sources = null;
+  state.gateways = [];
   state.loading = false;
   state.query = '';
   state.filter = '';
@@ -127,10 +128,14 @@ async function login(credential) {
 async function loadSources() {
   const session = state.session;
   try {
-    const { data } = await request('/api/sources');
-    if (session === state.session) state.sources = data && typeof data === 'object' && !Array.isArray(data) ? data : null;
+    const [sources, gateways] = await Promise.all([request('/api/sources'), request('/api/gateways')]);
+    if (session === state.session) {
+      const data = sources.data;
+      state.sources = data && typeof data === 'object' && !Array.isArray(data) ? data : null;
+      state.gateways = Array.isArray(gateways.data) ? gateways.data : [];
+    }
   } catch {
-    if (session === state.session) state.sources = null;
+    if (session === state.session) { state.sources = null; state.gateways = []; }
   }
 }
 async function refresh() {
@@ -236,13 +241,27 @@ function devicesPage(page) {
 function sourcesPage(page) {
   page.append(header('来源', '设备控制使用管理员配置的受信任网关', [button('刷新', refresh)]));
   if (state.sources === null) { page.append(empty('无法读取来源配置，请刷新。')); return; }
+  for (const gateway of state.gateways) {
+    const sync = button('同步设备',async()=>{
+      sync.disabled = true;
+      notice('正在同步 ' + gateway.name + '…');
+      try {
+        const {data} = await request('/api/gateways/'+encodeURIComponent(gateway.name)+'/sync',{method:'POST'});
+        await refresh();
+        notice('同步完成：' + data.imported + ' 个设备，移除 ' + data.removed + ' 个' + (data.skipped ? '，跳过 ' + data.skipped + ' 个不可用设备' : ''));
+      } catch(e) { notice(e.message,true); }
+      finally { sync.disabled = false; }
+    },'primary');
+    sync.disabled = !state.token;
+    page.append(box('card stack compact',box('group-head',el('h2',gateway.name),sync),el('p',gateway.url,'mono muted'),badge(gateway.count + ' 个已同步设备')));
+  }
   const entries = Object.entries(state.sources);
   const origins = new Map();
   for (const [id,origin] of entries) {
     if (!origins.has(origin)) origins.set(origin, []);
     origins.get(origin).push(id);
   }
-  if (!entries.length) page.append(empty('尚未配置来源。请在服务端 panel.json 中配置受信任的设备地址、证书与凭据。'));
+  if (!entries.length && !state.gateways.length) page.append(empty('尚未配置来源。请在服务端 panel.json 中配置受信任的设备地址、证书与凭据。'));
   for (const [origin,ids] of origins) {
     const card = box('card stack', box('group-head', el('h2', sourceName(origin, ids[0])), badge(ids.length + ' 个绑定')), el('p', origin, 'mono muted'));
     for (const id of ids) {
@@ -251,7 +270,7 @@ function sourcesPage(page) {
     }
     page.append(card);
   }
-  page.append(box('card stack compact', el('h2', '来源与目录'), el('p', '已绑定只表示控制地址已获授权，不表示设备在线。来源配置由服务端管理，设备描述导入在目录页完成。', 'muted')));
+  page.append(box('card stack compact', el('h2', '来源与目录'), el('p', '已绑定只表示控制地址已获授权，不表示设备在线。来源配置由服务端管理。已配置网关可以直接同步设备，单独导入 TD 则在目录页完成。', 'muted')));
 }
 function registryPage(page) {
   const actions = [button('刷新', refresh)];

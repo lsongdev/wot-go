@@ -29,10 +29,12 @@ type config struct {
 	Listen           string   `json:"listen"`
 	TokenEnv         string   `json:"token_env"`
 	Sources          []source `json:"sources"`
+	Gateways         []source `json:"gateways"`
 	AllowPrivateHTTP bool     `json:"allow_private_http"`
 }
 
 type source struct {
+	Name     string `json:"name"`
 	ID       string `json:"id"`
 	URL      string `json:"url"`
 	IP       string `json:"ip"`
@@ -82,7 +84,8 @@ func (c config) handler(dir string) (http.Handler, error) {
 		}
 	}
 	var sources []api.Source
-	for i, entry := range c.Sources {
+	var gateways []api.GatewaySource
+	for i, entry := range append(append([]source(nil), c.Sources...), c.Gateways...) {
 		conf := api.Source{ID: entry.ID, URL: entry.URL, IP: entry.IP}
 		if entry.TokenEnv != "" {
 			conf.Bearer = os.Getenv(entry.TokenEnv)
@@ -104,9 +107,13 @@ func (c config) handler(dir string) (http.Handler, error) {
 				return nil, fmt.Errorf("source %d: CA file has no certificates", i)
 			}
 		}
-		sources = append(sources, conf)
+		if i < len(c.Sources) {
+			sources = append(sources, conf)
+		} else {
+			gateways = append(gateways, api.GatewaySource{Name: entry.Name, Source: conf})
+		}
 	}
-	registry, err := api.New(token, sources)
+	registry, err := api.NewWithGateways(token, sources, gateways)
 	if err != nil {
 		return nil, err
 	}

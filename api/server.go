@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	wot "github.com/lsongdev/wot-go"
@@ -22,8 +23,11 @@ import (
 )
 
 type Server struct {
+	mu       sync.RWMutex
 	registry directory.Server
 	sources  map[string]binding
+	gateways map[string]*gatewayBinding
+	owners   map[string]string
 	token    string
 	handler  http.Handler
 }
@@ -31,10 +35,15 @@ type Server struct {
 // New builds a bounded, in-memory registry. With an empty management token
 // the directory is read-only and no device sources may be configured.
 func New(token string, sources []Source) (*Server, error) {
-	if strings.TrimSpace(token) != token || (token == "" && len(sources) > 0) {
+	return NewWithGateways(token, sources, nil)
+}
+
+// NewWithGateways also accepts explicitly authorized gateway collections.
+func NewWithGateways(token string, sources []Source, gateways []GatewaySource) (*Server, error) {
+	if strings.TrimSpace(token) != token || (token == "" && len(sources)+len(gateways) > 0) {
 		return nil, errors.New("device sources require a nonempty management token")
 	}
-	s := &Server{token: token, sources: make(map[string]binding)}
+	s := &Server{token: token, sources: make(map[string]binding), gateways: make(map[string]*gatewayBinding), owners: make(map[string]string)}
 	for i, source := range sources {
 		if source.Bearer != "" && source.Bearer == token {
 			return nil, errors.New("management and device tokens must differ")
@@ -49,10 +58,17 @@ func New(token string, sources []Source) (*Server, error) {
 		s.sources[source.ID] = b
 	}
 
+	for _, gateway := range gateways {
+		if err := s.addGateway(gateway); err != nil {
+			return nil, err
+		}
+	}
 	mux := http.NewServeMux()
-	dir := s.registry.Handler(nil)
+	dir := s.directoryHandler()
 	mux.Handle("/things", dir)
 	mux.Handle("/things/", dir)
+	mux.HandleFunc("GET /api/gateways", s.gatewayList)
+	mux.HandleFunc("POST /api/gateways/{name}/sync", s.syncGateway)
 	mux.HandleFunc("GET /api/sources", s.sourceGroups)
 	mux.HandleFunc("GET /api/things/{id}", s.status)
 	mux.HandleFunc("GET /api/things/{id}/properties/{name}", s.interact(td.Properties, readProperty))
@@ -106,6 +122,8 @@ func sameRequestOrigin(r *http.Request) bool {
 
 // sourceGroups returns configured Thing IDs and their gateway origin.
 func (s *Server) sourceGroups(w http.ResponseWriter, _ *http.Request) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	groups := make(map[string]string, len(s.sources))
 	for id, source := range s.sources {
 		address, _ := url.Parse(source.address) // validated by bind
@@ -116,6 +134,8 @@ func (s *Server) sourceGroups(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	_, exists, err := s.registry.Lookup(id)
 	if err != nil {
 		fail(w, 500, "Stored description is invalid.")
@@ -132,7 +152,10 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 func (s *Server) interact(kind td.Kind, op operation) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, name := r.PathValue("id"), r.PathValue("name")
+		s.mu.RLock()
 		desc, exists, err := s.registry.Lookup(id)
+		b, allowed := s.sources[id]
+		s.mu.RUnlock()
 		if err != nil {
 			fail(w, 500, "Stored description is invalid.")
 			return
@@ -141,7 +164,6 @@ func (s *Server) interact(kind td.Kind, op operation) http.HandlerFunc {
 			fail(w, 404, "Thing is not registered.")
 			return
 		}
-		b, allowed := s.sources[id]
 		if !allowed {
 			fail(w, 403, "No operator-approved source is configured for this Thing.")
 			return
