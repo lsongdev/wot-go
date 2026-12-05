@@ -204,7 +204,7 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
 	write := func(data []byte) bool {
-		_ = rc.SetWriteDeadline(time.Now().Add(5*time.Second))
+		_ = rc.SetWriteDeadline(time.Now().Add(5 * time.Second))
 		if _, err := w.Write(data); err != nil {
 			return false
 		}
@@ -215,7 +215,7 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 	if !write([]byte(": live\n\n")) {
 		return
 	}
-	ticker := time.NewTicker(5*time.Second)
+	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	// Also terminate subscriptions when the registered description or its
 	// approved address changes. Identical periodic syncs must not restart it.
