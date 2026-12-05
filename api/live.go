@@ -24,7 +24,7 @@ type liveTarget struct {
 type liveMessage struct {
 	liveTarget
 	Status string `json:"status"`
-	Value any `json:"value"`
+	Value  any    `json:"value"`
 }
 
 func liveTargets(d *td.Description) []liveTarget {

@@ -23,13 +23,13 @@ import (
 )
 
 type Server struct {
-	mu       sync.RWMutex
-	registry directory.Server
-	sources  map[string]binding
-	gateways map[string]*gatewayBinding
-	owners   map[string]string
-	token    string
-	handler  http.Handler
+	mu        sync.RWMutex
+	registry  directory.Server
+	sources   map[string]binding
+	gateways  map[string]*gatewayBinding
+	owners    map[string]string
+	token     string
+	handler   http.Handler
 	liveSlots chan struct{}
 }
 
