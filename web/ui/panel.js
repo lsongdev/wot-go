@@ -81,11 +81,15 @@ function powerSwitch(label, run) {
   });
   return {
     view,
-    update(value, disabled) {
+    update(value, disabled, busy = false) {
       const known = typeof value === 'boolean';
       input.checked = value === true;
-      input.disabled = disabled || !known;
-      status.hidden = known;
+      input.disabled = disabled || busy || !known;
+      input.setAttribute('aria-busy', String(busy));
+      if (busy) input.setAttribute('aria-description', '正在写入…');
+      else input.removeAttribute('aria-description');
+      view.classList.toggle('is-writing', busy);
+      status.hidden = known || busy;
     },
   };
 }
@@ -427,7 +431,7 @@ function deviceCard(thing, origin, signal, pageSignal) {
   function showPower(value, time = 0) {
     power = typeof value === 'boolean' ? value : undefined;
     powerTime = time;
-    toggle.update(power, !enabled || busy || Date.now() - time >= 15000);
+    toggle.update(power, !enabled || Date.now() - time >= 15000, busy);
   }
 
   async function changePower() {
@@ -440,8 +444,8 @@ function deviceCard(thing, origin, signal, pageSignal) {
     }
     busy = true;
     pendingWrites.add(quickKey);
-    toggle.update(power, true);
-    msg(feedback, '正在写入…');
+    toggle.update(power, true, true);
+    msg(feedback, '');
     try {
       await request(propertyURL(thing, quick), {method: 'PUT', body: !power, signal: pageSignal});
       readings.delete(quickKey);
@@ -695,7 +699,7 @@ function detailPage(page, thing, signal) {
     const picker = property.rgb && readable;
     function syncControls() {
       if (toggle) {
-        toggle.update(valid ? confirmed : undefined, !enabled || busy);
+        toggle.update(valid ? confirmed : undefined, !enabled, busy);
       }
       if (!field) return;
       const needsValue = picker || slider;
@@ -743,14 +747,14 @@ function detailPage(page, thing, signal) {
       pendingWrites.add(key);
       ++revision;
       syncControls();
-      msg(status, '正在写入…');
+      msg(status, toggle ? '' : '正在写入…');
       try {
         await request(propertyURL(thing, property), {method: 'PUT', body: payload, signal});
         if (signal.aborted) return;
         dirty = false;
         readings.delete(key);
         if (readable) await read(true);
-        msg(status, readable && !valid ? '写入已提交，无法确认当前状态。' : readable ? '状态已刷新' : '写入请求成功');
+        msg(status, readable && !valid ? '写入已提交，无法确认当前状态。' : readable ? (toggle ? '' : '状态已刷新') : '写入请求成功');
       } catch (e) {
         if (!signal.aborted) {
           msg(status, '写入失败：' + e.message, true);

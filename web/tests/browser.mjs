@@ -59,6 +59,7 @@ const devices = [light, thermometer, door, repellent, unavailable, boundOnly, un
 const values = {'s2-p1':false,'s2-p2':42,'s2-p3':15894204,'s2-p4':3500,temperature:14.8,humidity:20,battery:100,contact:true,motion:true,occupancy:false,'s7-p1':true,'s7-p2':68,mode:false};
 const readCounts = new Map(), writes = [], actions = [];
 let synced = false, active = 0, maxActive = 0, trackReads = false, failWrite = '', failRead = '';
+let powerWriteGate;
 const streams = new Map();
 const publish = (msg, id = light.id) => {
   for (const [stream, deviceID] of streams) if (deviceID === id) stream.write('data: '+JSON.stringify(msg)+'\n\n');
@@ -111,6 +112,7 @@ const server = createServer(async (req, res) => {
     if (kind === 'properties' && req.method === 'PUT') {
       const value = await body(req);
       writes.push([id,name,value]);
+      if (name === 's2-p1' && powerWriteGate) await powerWriteGate;
       if (name === failWrite || name === 'temperature') return json(res,{error:'设备拒绝写入'},422);
       values[name] = value;
       res.writeHead(204);
@@ -196,8 +198,22 @@ try {
   const listURL = page.url();
   assert.equal(await cardToggle.evaluate(el=>getComputedStyle(el).appearance),'none','styled with the common switch');
   assert.equal(await device(light.title).getByText('关闭',{exact:true}).count(),0);
+  const cardHeight = () => device(light.title).evaluate(el=>el.getBoundingClientRect().height);
+  const beforeWrite = await cardHeight();
+  let completeWrite;
+  powerWriteGate = new Promise(resolve => { completeWrite = resolve; });
   await cardToggle.click();
+  try {
+    await device(light.title).locator('[role=switch][aria-busy=true]').waitFor();
+    assert.equal(await cardHeight(),beforeWrite,'pending writes cannot resize the device card');
+    assert.equal(await cardToggle.isChecked(),false,'pending writes preserve the confirmed state');
+    assert.equal(await cardToggle.isDisabled(),true);
+  } finally {
+    completeWrite();
+    powerWriteGate = undefined;
+  }
   await device(light.title).locator('[role=switch]:checked').waitFor();
+  assert.equal(await cardHeight(),beforeWrite,'confirmed success cannot resize the device card');
   assert.equal(page.url(),listURL);
   assert.deepEqual(writes.shift(),[light.id,'s2-p1',true]);
   failWrite = 's2-p1';

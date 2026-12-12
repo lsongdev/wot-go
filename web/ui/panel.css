@@ -73,7 +73,22 @@ dialog textarea { width:100%; font-family:ui-monospace,monospace; }
   .group-head { flex-wrap:wrap; }
 }
 
-.power-toggle { --switch-color-on: var(--color-success); min-height:44px; flex-shrink:0; }
+.power-toggle { --switch-color-on: var(--color-success); min-height:44px; flex-shrink:0; position:relative; }
+.power-toggle.is-writing::after {
+  content:"";
+  position:absolute;
+  inset-block-start:calc(50% - 5px);
+  inset-inline-start:15px;
+  width:10px;
+  height:10px;
+  border:2px solid var(--text);
+  border-inline-end-color:transparent;
+  border-radius:50%;
+  pointer-events:none;
+  animation:power-write .7s linear infinite;
+}
+@keyframes power-write { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .power-toggle.is-writing::after { animation:none; } }
 .device-head { align-items:center; }
 .device-link { color:var(--text); font-size:1.08rem; font-weight:700; min-width:0; }
 .device-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.4rem; }
