@@ -153,14 +153,17 @@ try {
   await page.getByLabel('管理令牌').fill('fixture');
   await page.getByRole('button',{name:'登录',exact:true}).click();
   await page.locator('#panel').waitFor();
-  let resumeCheck;
+  let resumeCheck, markCheckStarted;
   const checkGate = new Promise(resolve => { resumeCheck = resolve; });
+  const checkStarted = new Promise(resolve => { markCheckStarted = resolve; });
   await page.route('**/things',async route => {
+    markCheckStarted();
     await checkGate;
     await route.continue();
   },{times:1});
   await page.reload({waitUntil:'domcontentloaded'});
-  await page.getByText('正在检查会话…').waitFor();
+  await checkStarted;
+  assert.equal(await page.locator('#session-check').isVisible(),false,'no loading card during a normal refresh');
   assert.equal(await page.locator('#login').isVisible(),false,'never show login while verifying a saved token');
   assert.equal(await page.locator('#panel').isVisible(),false,'keep the panel hidden until verification');
   resumeCheck();
@@ -170,6 +173,7 @@ try {
   await page.route('**/things',route=>route.fulfill({status:503,body:'unavailable'}),{times:1});
   await page.reload();
   await page.getByRole('button',{name:'重试连接'}).waitFor();
+  assert.equal(await page.locator('#session-check').isVisible(),true,'only show the retry card after a connection failure');
   assert.equal(await page.locator('#login').isVisible(),false,'a temporary network error is not an expired login');
   await page.getByRole('button',{name:'重试连接'}).click();
   await page.locator('#panel').waitFor();

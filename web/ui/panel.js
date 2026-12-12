@@ -146,7 +146,7 @@ async function login(credential, restoring = false) {
   const retry = $('session-retry');
   $('login-submit').disabled = true;
   retry.hidden = true;
-  msg(status, restoring ? '正在检查会话…' : '正在登录…');
+  if (!restoring || !$('session-check').hidden) msg(status, restoring ? '正在重新连接…' : '正在登录…');
   try {
     const { data } = await request('/things', { credential });
     if (!Array.isArray(data)) throw new Error('目录响应无效');
@@ -166,7 +166,10 @@ async function login(credential, restoring = false) {
       showLogin(credential ? (restoring ? '登录已失效，请重新登录。' : '管理令牌无效，请重试。') : '');
     } else {
       msg(status, '无法连接注册中心，请重试。', true);
-      if (restoring) retry.hidden = false;
+      if (restoring) {
+        $('session-check').hidden = false;
+        retry.hidden = false;
+      }
     }
   } finally {
     $('login-submit').disabled = false;
