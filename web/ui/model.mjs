@@ -13,7 +13,7 @@ export function label(name, schema = {}) {
   return labels[name] || labels[native] || native || name;
 }
 export function sourceName(origin, id = '') {
-  if (!origin) return '未绑定来源';
+  if (!origin) return '未配置来源';
   if (id.startsWith('urn:zigbee-go:')) return 'Zigbee';
   if (id.startsWith('urn:mihome-go:')) return 'Mi Home';
   return origin;
@@ -144,3 +144,17 @@ export function propertyValue(property, value) {
   }
   return format(value, property.schema);
 }
+
+export function isZigbeeButton(thing) {
+  const action = thing.events?.action;
+  return thing.id.startsWith('urn:zigbee-go:') && !Object.keys(thing.properties || {}).length &&
+    Object.keys(thing.events || {}).length === 1 && action?.data?.type === 'string' &&
+    supportsLive(action, 'subscribeevent');
+}
+
+const buttonActions = new Map([
+  ['single', '单击'], ['single click', '单击'], ['double', '双击'], ['double click', '双击'],
+  ['triple click', '三击'], ['quadruple click', '四击'], ['many clicks', '多击'],
+  ['hold', '长按'], ['long', '长按'], ['long press', '长按'], ['release', '松开'],
+]);
+export const buttonActionText = value => buttonActions.get(value) || '按键';

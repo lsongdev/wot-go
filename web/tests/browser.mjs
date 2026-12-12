@@ -52,13 +52,16 @@ const generic = {id:'urn:fixture:generic',title:'通用探测器',properties:{
 }};
 const distant = {id:'urn:zigbee-go:distant',title:'远处的温度计',properties:thermometer.properties};
 const fillers = Array.from({length:16}, (_, i) => ({id:'urn:fixture:filler:'+i,title:'Filler '+i}));
-const devices = [light, thermometer, door, repellent, unavailable, boundOnly, unknown, generic, ...fillers, distant];
+const buttons = [1,2,3].map(index => ({id:'urn:zigbee-go:button:'+index,title:'测试按键 '+index,events:{
+  action:{data:{type:'string'},forms:[sse('action','subscribeevent')]},
+}}));
+const devices = [light, thermometer, door, repellent, unavailable, boundOnly, unknown, generic, ...fillers, distant, ...buttons];
 const values = {'s2-p1':false,'s2-p2':42,'s2-p3':15894204,'s2-p4':3500,temperature:14.8,humidity:20,battery:100,contact:true,motion:true,occupancy:false,'s7-p1':true,'s7-p2':68,mode:false};
 const readCounts = new Map(), writes = [], actions = [];
 let synced = false, active = 0, maxActive = 0, trackReads = false, failWrite = '', failRead = '';
-const streams = new Set();
-const publish = msg => {
-  for (const stream of streams) stream.write('data: '+JSON.stringify(msg)+'\n\n');
+const streams = new Map();
+const publish = (msg, id = light.id) => {
+  for (const [stream, deviceID] of streams) if (deviceID === id) stream.write('data: '+JSON.stringify(msg)+'\n\n');
 };
 const json = (res, value, code = 200) => {
   res.writeHead(code, {'Content-Type':'application/json'});
@@ -75,7 +78,7 @@ const server = createServer(async (req, res) => {
     if (req.headers.authorization !== 'Bearer fixture') return json(res,{error:'Unauthorized'},401);
     if (path === '/things') return json(res,synced ? devices : []);
     const managed = devices.filter(d => d !== unknown && !fillers.includes(d));
-    if (path === '/api/sources') return json(res,synced ? Object.fromEntries(managed.map(d => [d.id,d === distant ? 'https://distant.test' : origin])) : {});
+    if (path === '/api/sources') return json(res,synced ? Object.fromEntries(managed.map(d => [d.id,buttons.includes(d) ? 'https://buttons.test' : d === distant ? 'https://distant.test' : origin])) : {});
     if (path === '/api/gateways') return json(res,[{name:'fixture',url:origin+'/things',count:synced ? managed.length : 0,ids:synced ? managed.map(d=>d.id) : []}]);
     if (path === '/api/gateways/fixture/sync' && req.method === 'POST') {
       synced = true;
@@ -85,9 +88,10 @@ const server = createServer(async (req, res) => {
     if (kind === 'live') {
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});
       res.flushHeaders();
-      streams.add(res);
+      streams.set(res,id);
       res.on('close',()=>streams.delete(res));
-      for (const [kind,name] of [['properties','s2-p1'],['events','button']]) {
+      const subscriptions = id === light.id ? [['properties','s2-p1'],['events','button']] : [['events','action']];
+      for (const [kind,name] of subscriptions) {
         res.write('data: '+JSON.stringify({kind,name,status:'connected',value:null})+'\n\n');
       }
       return;
@@ -165,7 +169,7 @@ try {
   assert.equal(await cardToggle.getAttribute('aria-checked'),'true');
   assert.deepEqual(writes.shift(),[light.id,'s2-p1',false]);
   failWrite = '';
-  assert.equal(streams.size,0);
+  assert.ok([...streams.values()].every(id => buttons.some(button => button.id === id)));
   assert.equal(readCounts.has(distant.id),false,'below-fold cards stay unread');
   await screenshot('mobile-devices');
   await search('卧室');
@@ -173,6 +177,9 @@ try {
   await page.getByText('20 %',{exact:true}).waitFor();
   await page.getByText('100 %',{exact:true}).waitFor();
   assert.equal(await device(thermometer.title).getByRole('switch').count(),0);
+  assert.equal(await device(thermometer.title).locator('.metric').evaluateAll(
+    metrics => new Set(metrics.map(metric => metric.getBoundingClientRect().top)).size),1);
+  assert.equal(await device(thermometer.title).getByText(/已绑定|在线状态未知/).count(),0);
   await screenshot('mobile-sensor');
   await search('玄关');
   await page.getByText('检测到移动',{exact:true}).waitFor();
@@ -185,13 +192,28 @@ try {
   assert.equal(await device(repellent.title).getByRole('switch').count(),0);
   assert.equal(await device(repellent.title).getByText('Device Manufacturer').count(),0);
   await search('暂无读数');
-  await device(unavailable.title).getByText('在线状态未知').waitFor();
   assert.equal(await device(unavailable.title).getByText('—',{exact:true}).count(),3);
   await search('未绑定设备');
-  await device(unknown.title).getByText('未绑定',{exact:true}).waitFor();
+  await device(unknown.title).waitFor();
+  assert.equal(await device(unknown.title).locator('.device-metrics').isVisible(),false);
   assert.equal(readCounts.has(unknown.id),false);
   await search('仅配置');
-  await device(boundOnly.title).getByText('仅绑定',{exact:true}).waitFor();
+  await device(boundOnly.title).waitFor();
+  assert.equal(await device(boundOnly.title).getByText(/已绑定|仅绑定|暂无常用读数/).count(),0);
+  await search('测试按键');
+  await device(buttons[0].title).getByText('等待按键',{exact:true}).waitFor();
+  for (let i=0;i<100 && (streams.size !== 2 || ![...streams.values()].includes(buttons[0].id));i++) await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(streams.size,2,'start streams for at most two displayed buttons');
+  publish({kind:'events',name:'action',status:'value',value:'single click'},buttons[0].id);
+  await device(buttons[0].title).getByText('最近按键 · 单击',{exact:true}).waitFor();
+  publish({kind:'events',name:'action',status:'value',value:'double click'},buttons[0].id);
+  await device(buttons[0].title).getByText('最近按键 · 双击',{exact:true}).waitFor();
+  await screenshot('mobile-button');
+  await search('卧室');
+  for (let i=0;i<100 && streams.size;i++) await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(streams.size,0,'changing the filter closes button streams');
+  await search('测试按键 1');
+  await device(buttons[0].title).getByText('最近按键 · 双击',{exact:true}).waitFor();
   await search('客厅');
   await device(light.title).getByRole('link').click();
   const toggle = page.getByRole('switch',{name:'开关',exact:true});
@@ -240,7 +262,7 @@ try {
   await page.locator('[role="switch"][aria-checked=false]').waitFor();
   publish({kind:'events',name:'button',status:'value',value:'single click'});
   await page.getByText('single click',{exact:true}).waitFor();
-  for (const stream of streams) stream.end();
+  for (const stream of streams.keys()) stream.end();
   values['s2-p1'] = true;
   await page.locator('[role="switch"][aria-checked=true]').waitFor();
   await page.getByText('定时动作',{exact:true}).click();
@@ -261,7 +283,7 @@ try {
   await page.getByText('fixture · 自动同步',{exact:true}).first().waitFor();
   for (let i=0;i<100 && streams.size;i++) await new Promise(resolve=>setTimeout(resolve,20));
   assert.equal(streams.size,0,'leaving detail closes live streams');
-  assert.equal(await page.getByRole('button',{name:'删除',exact:true}).count(),devices.length-8);
+  assert.equal(await page.getByRole('button',{name:'删除',exact:true}).count(),devices.length-11);
   await page.setViewportSize({width:1280,height:800});
   await page.emulateMedia({colorScheme:'dark'});
   await nav('设备');
@@ -280,7 +302,7 @@ try {
   await page.getByText('14.8 °C',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'写入',exact:true}).count(),0);
   await nav('设备');
-  await search('');
+  await search(origin);
   await page.getByRole('searchbox').focus();
   await page.getByText('14.8 °C',{exact:true}).waitFor();
   await page.waitForLoadState('networkidle');

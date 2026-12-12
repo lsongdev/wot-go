@@ -1,4 +1,4 @@
-import { label, sourceName, format, supports, filterThings, groups, supportsLive, deviceProperties, propertyValue, rgbHex, rgbNumber } from './model.mjs';
+import { label, sourceName, format, supports, filterThings, groups, supportsLive, deviceProperties, propertyValue, rgbHex, rgbNumber, isZigbeeButton, buttonActionText } from './model.mjs';
 import { readLive, delay } from './live.mjs';
 
 const $ = id => document.getElementById(id);
@@ -7,6 +7,7 @@ const state = { token: '', session: 0, things: [], sources: null, gateways: [], 
 let pageScope = new AbortController();
 let editedID;
 const readings = new Map();
+const buttonPresses = new Map();
 const readQueue = [];
 const pendingWrites = new Set();
 let activeReads = 0;
@@ -121,6 +122,7 @@ function showLogin(text = '') {
   pageScope.abort();
   state.token = '';
   readings.clear();
+  buttonPresses.clear();
   state.things = [];
   state.sources = null;
   state.gateways = [];
@@ -252,8 +254,13 @@ function devicesPage(page) {
     cards = new AbortController();
     // A card loads only when it enters the viewport. Rebuilding the list cancels its reads.
     const loads = new Map();
+    const buttonStreams = visibleButtonStreams(cards.signal);
     const observer = new IntersectionObserver(entries => {
-      for (const entry of entries) loads.get(entry.target)?.(entry.isIntersecting);
+      for (const entry of entries) {
+        const {observe, watchButton} = loads.get(entry.target) || {};
+        observe?.(entry.isIntersecting);
+        if (watchButton) buttonStreams(entry.target, entry.isIntersecting ? watchButton : null);
+      }
     });
     cards.signal.addEventListener('abort', () => observer.disconnect(), {once: true});
     list.replaceChildren();
@@ -270,17 +277,17 @@ function devicesPage(page) {
       const title = sourceName(origin, devices[0].id);
       const grid = box('device-grid');
       for (const thing of devices) {
-        const {card, observe} = deviceCard(thing, origin, cards.signal, signal);
+        const {card, observe, watchButton} = deviceCard(thing, origin, cards.signal, signal);
         grid.append(card);
-        if (observe) {
-          loads.set(card, observe);
+        if (observe || watchButton) {
+          loads.set(card, {observe, watchButton});
           observer.observe(card);
         }
       }
       list.append(el('h2', title), grid);
     }
   }
-  for (const [value,text] of [['','全部'],['bound','已绑定'],['unbound','未绑定']]) {
+  for (const [value,text] of [['','全部'],['bound','有来源'],['unbound','未配置来源']]) {
     const b = button(text, () => { state.filter = value; update(); });
     b.dataset.value = value;
     filters.append(b);
@@ -290,6 +297,73 @@ function devicesPage(page) {
   page.append(box('toolbar', search, filters), list);
   update();
 }
+function visibleButtonStreams(signal) {
+  const visible = new Map();
+  const active = new Map();
+  signal.addEventListener('abort', () => {
+    for (const stream of active.values()) stream.abort();
+    active.clear();
+    visible.clear();
+  }, {once:true});
+  function sync() {
+    const selected = new Map(document.hidden ? [] : [...visible].slice(0, 2));
+    for (const [node, stream] of active) {
+      if (!selected.has(node)) {
+        stream.abort();
+        active.delete(node);
+      }
+    }
+    for (const [node, start] of selected) {
+      if (active.has(node)) continue;
+      const stream = new AbortController();
+      active.set(node, stream);
+      start(stream.signal);
+    }
+  }
+  document.addEventListener('visibilitychange', sync, {signal});
+  return (card, watch) => {
+    if (signal.aborted) return;
+    if (watch) visible.set(card, watch);
+    else visible.delete(card);
+    sync();
+  };
+}
+
+function buttonPressKey(thing, origin) {
+  return JSON.stringify([thing.id, origin]);
+}
+
+function recordButtonPress(key, value) {
+  buttonPresses.delete(key);
+  if (buttonPresses.size >= 100) buttonPresses.delete(buttonPresses.keys().next().value);
+  buttonPresses.set(key, buttonActionText(value));
+  return buttonPresses.get(key);
+}
+
+async function watchButtonPresses(thing, signal, update) {
+  const token = state.token;
+  let retry = 1000;
+  while (!signal.aborted) {
+    let changed = false;
+    try {
+      await readLive(apiURL(thing.id) + '/live', token, signal, event => {
+        if (signal.aborted) return;
+        if (event.status === 'changed') changed = true;
+        if (event.kind !== 'events' || event.name !== 'action') return;
+        if (event.status === 'connected') retry = 1000;
+        if (event.status === 'value' && typeof event.value === 'string') update(event.value);
+      });
+    } catch (e) {
+      if (signal.aborted) return;
+      if (e.status === 401) { showLogin('登录已失效，请重新登录。'); return; }
+      if ([403,404,422].includes(e.status)) return;
+    }
+    if (changed) return;
+    await delay(retry, signal);
+    retry = Math.min(retry * 2, 30000);
+  }
+}
+
 function deviceCard(thing, origin, signal, pageSignal) {
   const options = deviceProperties(thing);
   const powerProperties = options.filter(p => p.kind === 'on' && p.readable && p.schema.type === 'boolean');
@@ -300,13 +374,22 @@ function deviceCard(thing, origin, signal, pageSignal) {
   const title = link(thing.title, detailURL(thing.id), 'device-link');
   const head = box('device-head', title);
   const content = box('device-metrics');
-  content.hidden = Boolean(quick && !metrics.length);
+  content.hidden = !enabled || !metrics.length;
   const feedback = el('p', '', 'muted');
   feedback.setAttribute('role', 'status');
   msg(feedback, '');
-  const binding = badge(!state.sources ? '来源未知' : origin ? '已绑定' : '未绑定');
-  const availability = el('span', origin && !enabled ? '仅查看描述' : '', 'muted');
-  const card = box('card device-card', head, content, feedback, box('device-foot', binding, availability));
+  const card = box('card device-card', head, content, feedback);
+  let watchButton;
+  if (enabled && isZigbeeButton(thing)) {
+    const key = buttonPressKey(thing, origin);
+    const recent = buttonPresses.get(key);
+    const press = el('p', recent ? '最近按键 · ' + recent : '等待按键', 'muted');
+    press.setAttribute('role', 'status');
+    card.append(press);
+    watchButton = streamSignal => watchButtonPresses(thing, streamSignal, value => {
+      press.textContent = '最近按键 · ' + recordButtonPress(key, value);
+    });
+  }
   let visible = false, busy = false, power, powerTime = 0;
   const toggle = quick ? button('状态未知', changePower, 'toggle') : null;
   const quickKey = quick && readingKey(thing, quick);
@@ -381,12 +464,9 @@ function deviceCard(thing, origin, signal, pageSignal) {
       content.append(box('metric', el('span', property.title, 'muted'), value));
       jobs.push(() => load(property, v => { value.textContent = propertyValue(property, v); }));
     }
-  } else if (!toggle) {
-    content.append(el('p', enabled ? '暂无常用读数' : '暂无可读取的状态', 'muted'));
   }
-  if (enabled) availability.textContent = jobs.length ? '在线状态未知' : '仅绑定';
   let started = false;
-  return {card, observe: enabled && jobs.length ? intersecting => {
+  return {card, watchButton, observe: enabled && jobs.length ? intersecting => {
     visible = intersecting;
     if (!visible) { started = false; return; }
     if (!started) {
@@ -564,8 +644,7 @@ function detailPage(page, thing, signal) {
   }
   const refreshButton = button('刷新状态', loadAll);
   refreshButton.disabled = !enabled;
-  page.append(header(thing.title, sourceName(source, thing.id) + ' · ' +
-    (source ? '已绑定 · 在线状态未知' : state.sources ? '未绑定' : '来源未知'), [refreshButton], true));
+  page.append(header(thing.title, sourceName(source, thing.id), [refreshButton], true));
   if (!enabled) page.append(box('card muted', el('span', '当前仅显示 TD 中的能力。')));
   for (const property of properties) {
     const {name, schema, title, readable, writable} = property;
@@ -766,7 +845,9 @@ function detailPage(page, thing, signal) {
         else if (m.status === 'disconnected') status.textContent = '订阅中断';
         else if (m.status === 'value') {
           logEmpty.remove();
-          log.prepend(box('list-row',box('stack compact grow',el('strong',label(name,schema)),el('span',format(m.value,schema.data),'wrap')),el('time',new Date().toLocaleTimeString('zh-CN',{hour12:false}),'muted')));
+          const value = name === 'action' && isZigbeeButton(thing) && typeof m.value === 'string'
+            ? recordButtonPress(buttonPressKey(thing, source), m.value) : format(m.value, schema.data);
+          log.prepend(box('list-row',box('stack compact grow',el('strong',label(name,schema)),el('span',value,'wrap')),el('time',new Date().toLocaleTimeString('zh-CN',{hour12:false}),'muted')));
           while(log.childElementCount > 100) log.lastChild.remove();
         }
       });
