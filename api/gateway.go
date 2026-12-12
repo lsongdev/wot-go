@@ -47,9 +47,6 @@ func (s *Server) addGateway(g GatewaySource) error {
 	if _, exists := s.gateways[g.Name]; exists {
 		return errors.New("duplicate gateway name")
 	}
-	if g.Source.Bearer != "" && g.Source.Bearer == s.token {
-		return errors.New("management and gateway tokens must differ")
-	}
 	g.Source.ID = "urn:wot-gateway:" + g.Name
 	b, err := bind(g.Source)
 	if err != nil {

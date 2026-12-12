@@ -15,7 +15,16 @@ import (
 
 func TestGatewaySync(t *testing.T) {
 	const management = "fixture-management"
-	const credential = "fixture-gateway"
+	t.Run("distinct tokens", func(t *testing.T) {
+		testGatewaySync(t, management, "fixture-gateway")
+	})
+	t.Run("shared token", func(t *testing.T) {
+		testGatewaySync(t, management, management)
+	})
+}
+
+func testGatewaySync(t *testing.T, management, credential string) {
+	t.Helper()
 	const id = "urn:fixture:light"
 	var collection string
 	var skipped string
@@ -51,6 +60,11 @@ func TestGatewaySync(t *testing.T) {
 		w := httptest.NewRecorder()
 		s.ServeHTTP(w, r)
 		return w
+	}
+	unauthorized := httptest.NewRecorder()
+	s.ServeHTTP(unauthorized, httptest.NewRequest("GET", "/things", nil))
+	if unauthorized.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated directory request: got %d, want 401", unauthorized.Code)
 	}
 	desc := fmt.Sprintf(`{"@context":"https://www.w3.org/2022/wot/td/v1.1","title":"Light","id":%q,"security":"token","securityDefinitions":{"token":{"scheme":"bearer","in":"header"}},"links":[{"rel":"self","href":%q}],"properties":{"on":{"type":"boolean","forms":[{"href":%q}]}}}`, id, upstream.URL+"/things/light", upstream.URL+"/things/light/properties/on")
 	collection = "[" + desc + "]"

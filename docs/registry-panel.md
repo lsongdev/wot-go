@@ -140,7 +140,9 @@ Open the manifest’s `url` in a browser. Enter its synthetic `token` on the log
 ## Synchronize a gateway collection
 
 For the automatic MIoT and Zigbee adapters, configure one collection per
-trusted gateway instead of one source per Thing:
+trusted gateway instead of one source per Thing. The management and gateway
+tokens can have the same value. Anyone with that shared value can also
+authenticate to the management panel.
 
 ```json
 {
