@@ -215,6 +215,7 @@ try {
     assert.equal(await cardHeight(),beforeWrite,'pending writes cannot resize the device card');
     assert.equal(await cardToggle.isChecked(),false,'pending writes preserve the confirmed state');
     assert.equal(await cardToggle.isDisabled(),true);
+    assert.equal(await cardToggle.evaluate(el=>getComputedStyle(el.parentElement,'::after').animationName),'none','no spinner over the switch');
   } finally {
     completeWrite();
     powerWriteGate = undefined;
@@ -225,7 +226,8 @@ try {
   assert.deepEqual(writes.shift(),[light.id,'s2-p1',true]);
   failWrite = 's2-p1';
   await cardToggle.click();
-  await device(light.title).getByText(/写入失败/).waitFor();
+  await page.locator('#device-notifications').getByText(/写入失败/).waitFor();
+  assert.equal(await cardHeight(),beforeWrite,'failed writes cannot resize the device card');
   assert.equal(await cardToggle.isChecked(),true);
   assert.deepEqual(writes.shift(),[light.id,'s2-p1',false]);
   failWrite = '';

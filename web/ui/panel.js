@@ -88,7 +88,6 @@ function powerSwitch(label, run) {
       input.setAttribute('aria-busy', String(busy));
       if (busy) input.setAttribute('aria-description', '正在写入…');
       else input.removeAttribute('aria-description');
-      view.classList.toggle('is-writing', busy);
       status.hidden = known || busy;
     },
   };
@@ -106,6 +105,16 @@ const msg = (n, text, error = false) => {
   n.classList.toggle('error', error);
 };
 const notice = (text, error = false) => msg($('notice'), text, error);
+let feedbackTimer;
+function deviceFeedback(text, danger = false) {
+  const host = $('device-notifications');
+  clearTimeout(feedbackTimer);
+  host.replaceChildren();
+  if (!text) return;
+  host.append(el('div', text, danger ? 'toast toast-danger' : 'toast'));
+  feedbackTimer = setTimeout(() => host.replaceChildren(), 6000);
+}
+
 const detailURL = id => '#/devices/' + encodeURIComponent(id);
 const apiURL = id => '/api/things/' + encodeURIComponent(id);
 const tdURL = id => '/things/' + encodeURIComponent(id);
@@ -161,6 +170,7 @@ function showLogin(text = '') {
   $('registry-dialog').close();
   $('description').value = '';
   $('page').replaceChildren();
+  deviceFeedback('');
   $('panel').hidden = true;
   $('session-check').hidden = true;
   $('login').hidden = false;
@@ -418,10 +428,7 @@ function deviceCard(thing, origin, signal, pageSignal) {
   const head = box('device-head', title);
   const content = box('device-metrics');
   content.hidden = !enabled || !metrics.length;
-  const feedback = el('p', '', 'muted');
-  feedback.setAttribute('role', 'status');
-  msg(feedback, '');
-  const card = box('card device-card', head, content, feedback);
+  const card = box('card device-card', head, content);
   let watchButton;
   if (enabled && isZigbeeButton(thing)) {
     const key = buttonPressKey(thing, origin);
@@ -446,22 +453,21 @@ function deviceCard(thing, origin, signal, pageSignal) {
   async function changePower() {
     if (busy || !enabled || signal.aborted || power === undefined || pendingWrites.has(quickKey)) return;
     if (Date.now() - powerTime >= 15000 || readings.get(quickKey)?.value !== power) {
-      showPower(undefined);
-      msg(feedback, '正在重新读取开关。请确认状态后再操作。');
+      toggle.update(power, true);
+      deviceFeedback(thing.title + '：正在重新读取开关。请确认状态后再操作。');
       await load(quick, showPower, true);
       return;
     }
     busy = true;
     pendingWrites.add(quickKey);
     toggle.update(power, true, true);
-    msg(feedback, '');
     try {
       await request(propertyURL(thing, quick), {method: 'PUT', body: !power, signal: pageSignal});
       readings.delete(quickKey);
       await load(quick, showPower, true);
-      if (!signal.aborted) msg(feedback, power === undefined ? '写入已提交，无法确认当前状态。' : '');
+      if (!signal.aborted && power === undefined) deviceFeedback(thing.title + '：已提交，但未能确认状态。');
     } catch (e) {
-      if (!signal.aborted) msg(feedback, '写入失败：' + e.message, true);
+      if (!signal.aborted) deviceFeedback(thing.title + '写入失败：' + e.message, true);
     } finally {
       busy = false;
       pendingWrites.delete(quickKey);
@@ -763,10 +769,15 @@ function detailPage(page, thing, signal) {
         dirty = false;
         readings.delete(key);
         if (readable) await read(true);
-        msg(status, readable && !valid ? '写入已提交，无法确认当前状态。' : readable ? (toggle ? '' : '状态已刷新') : '写入请求成功');
+        if (toggle) {
+          if (!valid) deviceFeedback(thing.title + '：已提交，但未能确认状态。');
+        } else {
+          msg(status, readable && !valid ? '写入已提交，无法确认当前状态。' : readable ? '状态已刷新' : '写入请求成功');
+        }
       } catch (e) {
         if (!signal.aborted) {
-          msg(status, '写入失败：' + e.message, true);
+          if (toggle) deviceFeedback(thing.title + '写入失败：' + e.message, true);
+          else msg(status, '写入失败：' + e.message, true);
           if (field && confirmed !== undefined) {
             dirty = false;
             field.set(confirmed);
