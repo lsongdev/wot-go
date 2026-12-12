@@ -72,8 +72,6 @@ main.container { padding-block:24px 64px; }
 pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:28rem; overflow:auto; font-size:.78rem; }
 summary { cursor:pointer; font-weight:650; }
 #notice { border:1px solid var(--line); background:var(--surface); padding:.65rem .85rem; border-radius:7px; }
-.login { min-height:100vh; display:grid; align-items:start; justify-items:center; padding:clamp(2rem,12vh,7rem) 1rem; }
-.login-card { display:flex; flex-direction:column; gap:.8rem; width:min(100%,25rem); padding:1.5rem; }
 dialog { background:var(--surface); color:var(--text); border:1px solid var(--line); border-radius:10px; width:min(42rem,calc(100% - 2rem)); max-height:90vh; padding:1.25rem; }
 dialog::backdrop { background:#0008; }
 dialog textarea { width:100%; font-family:ui-monospace,monospace; }

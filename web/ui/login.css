@@ -1,0 +1,30 @@
+/* Match the Zigbee and Mi Home management sign-in, scoped to these two screens. */
+.sign-in-layout {
+  min-height: 100dvh;
+  padding: 24px;
+  display: grid;
+  place-items: center;
+  font: 16px/normal system-ui, sans-serif;
+  color: CanvasText;
+  background: Canvas;
+}
+.sign-in-card {
+  width: min(100%, 380px);
+  padding: clamp(20px, 6vw, 32px);
+  border: 1px solid GrayText;
+  border-radius: 12px;
+}
+.sign-in-brand { color: GrayText; margin: 0; }
+.sign-in-card h1 { margin: 8px 0 24px; font-size: 24px; line-height: normal; }
+.sign-in-card form { display: grid; gap: 12px; }
+.sign-in-card input, .sign-in-card button {
+  font: inherit;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid GrayText;
+}
+.sign-in-card input { min-width: 0; color: FieldText; background: Field; }
+.sign-in-card button { background: #234c80; border-color: transparent; color: white; }
+.sign-in-card .error { color: CanvasText; border-inline-start: 3px solid #be4b44; padding-inline-start: 10px; }
+.sign-in-card p[role=status] { margin-block: 12px; }
+.sign-in-card :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }

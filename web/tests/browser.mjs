@@ -148,6 +148,33 @@ try {
   await page.goto('http://127.0.0.1:'+server.address().port);
   await page.getByLabel('管理令牌').fill('fixture');
   await page.getByRole('button',{name:'登录',exact:true}).click();
+  await page.locator('#panel').waitFor();
+  let resumeCheck;
+  const checkGate = new Promise(resolve => { resumeCheck = resolve; });
+  await page.route('**/things',async route => {
+    await checkGate;
+    await route.continue();
+  },{times:1});
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.getByText('正在检查会话…').waitFor();
+  assert.equal(await page.locator('#login').isVisible(),false,'never show login while verifying a saved token');
+  assert.equal(await page.locator('#panel').isVisible(),false,'keep the panel hidden until verification');
+  resumeCheck();
+  await page.locator('#panel').waitFor();
+  assert.equal(await page.locator('#login').isVisible(),false,'valid token restores the panel without showing login');
+
+  await page.route('**/things',route=>route.fulfill({status:503,body:'unavailable'}),{times:1});
+  await page.reload();
+  await page.getByRole('button',{name:'重试连接'}).waitFor();
+  assert.equal(await page.locator('#login').isVisible(),false,'a temporary network error is not an expired login');
+  await page.getByRole('button',{name:'重试连接'}).click();
+  await page.locator('#panel').waitFor();
+
+  await page.evaluate(() => sessionStorage.setItem('wot-panel-token','expired-fixture'));
+  await page.reload();
+  await page.getByText('登录已失效，请重新登录。').waitFor();
+  await page.getByLabel('管理令牌').fill('fixture');
+  await page.getByRole('button',{name:'登录',exact:true}).click();
   await nav('来源');
   await page.getByRole('button',{name:'同步设备'}).click();
   await page.getByText('同步完成：'+devices.length+' 个设备，移除 0 个').waitFor();

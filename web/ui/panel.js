@@ -134,17 +134,19 @@ function showLogin(text = '') {
   $('description').value = '';
   $('page').replaceChildren();
   $('panel').hidden = true;
+  $('session-check').hidden = true;
   $('login').hidden = false;
   $('login-submit').disabled = false;
-  $('retry').hidden = true;
   $('token').value = '';
   msg($('login-message'), text, Boolean(text));
   $('token').focus();
 }
-async function login(credential) {
+async function login(credential, restoring = false) {
+  const status = $(restoring ? 'session-message' : 'login-message');
+  const retry = $('session-retry');
   $('login-submit').disabled = true;
-  $('retry').hidden = true;
-  msg($('login-message'), '正在连接…');
+  retry.hidden = true;
+  msg(status, restoring ? '正在检查会话…' : '正在登录…');
   try {
     const { data } = await request('/things', { credential });
     if (!Array.isArray(data)) throw new Error('目录响应无效');
@@ -154,17 +156,17 @@ async function login(credential) {
     rememberToken(credential);
     $('token').value = '';
     $('login').hidden = true;
+    $('session-check').hidden = true;
     $('panel').hidden = false;
     $('logout').hidden = !credential;
     await loadSources();
     route();
   } catch (e) {
     if (e.status === 401) {
-      rememberToken('');
-      msg($('login-message'), credential ? '管理令牌无效，请重试。' : '');
+      showLogin(credential ? (restoring ? '登录已失效，请重新登录。' : '管理令牌无效，请重试。') : '');
     } else {
-      msg($('login-message'), '无法连接注册中心，请重试。', true);
-      $('retry').hidden = false;
+      msg(status, '无法连接注册中心，请重试。', true);
+      if (restoring) retry.hidden = false;
     }
   } finally {
     $('login-submit').disabled = false;
@@ -900,7 +902,7 @@ function detailPage(page, thing, signal) {
 }
 $('login-form').addEventListener('submit',e=>{e.preventDefault();login($('token').value);});
 $('logout').addEventListener('click',()=>showLogin());
-$('retry').addEventListener('click',()=>login(storedToken()));
+$('session-retry').addEventListener('click',()=>login(storedToken(), true));
 $('cancel-edit').addEventListener('click',()=>$('registry-dialog').close());
 window.addEventListener('hashchange', () => { notice(''); route(); });
 $('registry-form').addEventListener('submit',async e=>{
@@ -919,7 +921,7 @@ $('registry-form').addEventListener('submit',async e=>{
   } catch(err) { msg($('registry-error'),err.message,true); }
   finally { save.disabled = false; }
 });
-login(storedToken());
+login(storedToken(), true);
 setInterval(() => {
   if ($('panel').hidden || document.hidden || $('registry-dialog').open ||
       state.route?.id || document.activeElement?.matches('input,textarea,select,button')) return;

@@ -7,21 +7,29 @@
   <title>WoT Gateway</title>
   <link rel="stylesheet" href="/vendor/stylesheets/app.css">
   <link rel="stylesheet" href="/panel.css">
+  <link rel="stylesheet" href="/login.css">
   <script type="module" src="/panel.js"></script>
 </head>
 <body>
-  <main id="login" class="login">
-    <form id="login-form" class="card login-card">
-      <div class="brand"><span class="mark">◆</span> WoT Gateway</div>
-      <h1>登录</h1>
-      <p class="muted">输入管理令牌，访问已注册的设备。</p>
-      <label for="token">管理令牌</label>
-      <input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-      <button id="login-submit" class="primary" disabled>登录</button>
-      <p id="login-message" role="status">正在连接…</p>
-      <button id="retry" type="button" hidden>重试连接</button>
-    </form>
-  </main>
+  <div id="session-check" class="sign-in-layout">
+    <main class="sign-in-card">
+      <p class="sign-in-brand">WoT Gateway</p>
+      <p id="session-message" role="status">正在检查会话…</p>
+      <button id="session-retry" type="button" hidden>重试连接</button>
+    </main>
+  </div>
+  <div id="login" class="sign-in-layout" hidden>
+    <main class="sign-in-card">
+      <p class="sign-in-brand">WoT Gateway</p>
+      <h1>管理面板登录</h1>
+      <p id="login-message" role="status" hidden></p>
+      <form id="login-form" autocomplete="off">
+        <label for="token">管理令牌</label>
+        <input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+        <button id="login-submit" type="submit">登录</button>
+      </form>
+    </main>
+  </div>
   <div id="panel" hidden>
     <header class="topbar">
       <div class="container nav">
