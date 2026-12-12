@@ -280,6 +280,8 @@ function devicesPage(page) {
   search.setAttribute('aria-label', '搜索设备');
   search.value = state.query;
   const filters = box('segmented');
+  filters.setAttribute('role', 'radiogroup');
+  filters.setAttribute('aria-label', '设备来源');
   const list = box('stack');
   const signal = pageScope.signal;
   let cards;
@@ -298,7 +300,6 @@ function devicesPage(page) {
     });
     cards.signal.addEventListener('abort', () => observer.disconnect(), {once: true});
     list.replaceChildren();
-    for (const b of filters.children) b.setAttribute('aria-pressed', String(b.dataset.value === state.filter));
     const visible = filterThings(state.things, state.sources, state.query, state.filter);
     if (!visible.length) {
       list.append(empty(state.things.length ? '没有匹配的设备' : '暂无设备。前往目录导入 TD，或接入网关来源。'));
@@ -322,9 +323,17 @@ function devicesPage(page) {
     }
   }
   for (const [value,text] of [['','全部'],['bound','有来源'],['unbound','未配置来源']]) {
-    const b = button(text, () => { state.filter = value; update(); });
-    b.dataset.value = value;
-    filters.append(b);
+    const radio = el('input');
+    radio.type = 'radio';
+    radio.name = 'device-source';
+    radio.value = value;
+    radio.checked = state.filter === value;
+    radio.addEventListener('change', () => {
+      if (radio.checked) { state.filter = value; update(); }
+    });
+    const option = el('label');
+    option.append(radio, el('span', text));
+    filters.append(option);
   }
   signal.addEventListener('abort', () => cards?.abort(), {once: true});
   search.addEventListener('input', () => { state.query = search.value; update(); });

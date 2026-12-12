@@ -1,3 +1,5 @@
+@import url("https://lsong.org/stylesheets/index.css");
+
 :root {
   color-scheme: light dark;
   font: 15px/1.5 system-ui, -apple-system, sans-serif;
@@ -33,7 +35,7 @@ main.container { padding-block:24px 64px; }
 .page-header,.group-head,.device-head,.list-row { display:flex; align-items:center; justify-content:space-between; gap:.75rem; min-width:0; }
 .page-header { flex-wrap:wrap; }
 .toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; min-width:0; }
-.toolbar input,.toolbar textarea,.toolbar select { flex:1; min-width:7rem; }
+.toolbar input:not([type=radio]),.toolbar textarea,.toolbar select { flex:1; min-width:7rem; }
 .toolbar input[type=search] { max-width:32rem; }
 .end { justify-content:flex-end; }
 .grow { flex:1; }
@@ -42,11 +44,6 @@ main.container { padding-block:24px 64px; }
 .mono { font-family:ui-monospace,monospace; overflow-wrap:anywhere; }
 .wrap { overflow-wrap:anywhere; text-align:right; max-width:72%; }
 .card { border:1px solid var(--line); border-radius:10px; background:var(--surface); padding:1rem; min-width:0; }
-.segmented { display:flex; }
-.segmented button { border-radius:0; margin-left:-1px; }
-.segmented button:first-child { border-radius:7px 0 0 7px; margin-left:0; }
-.segmented button:last-child { border-radius:0 7px 7px 0; }
-.segmented button[aria-pressed=true] { color:var(--accent); background:var(--soft); border-color:var(--accent); position:relative; }
 .device-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr)); gap:.7rem; }
 .device-card { color:var(--text); display:flex; flex-direction:column; gap:.7rem; text-decoration:none; }
 .device-card:hover { border-color:var(--accent); text-decoration:none; }

@@ -126,12 +126,11 @@ const server = createServer(async (req, res) => {
   }
   const files = new Set([
     'index.html','panel.js','panel.css','login.css','model.mjs','live.mjs',
-    ...['app','base','color','navbar','input'].map(name=>'vendor/stylesheets/'+name+'.css'),
   ]);
   const asset = path === '/' ? 'index.html' : path.slice(1);
   if (!files.has(asset)) {res.writeHead(404);return res.end();}
   const type = asset.endsWith('.html')?'text/html':asset.endsWith('.css')?'text/css':'text/javascript';
-  res.writeHead(200,{'Content-Type':type,'Content-Security-Policy':"default-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});
+  res.writeHead(200,{'Content-Type':type,'Content-Security-Policy':"default-src 'self'; style-src 'self' https://lsong.org; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});
   res.end(await readFile(join(ui,asset)));
 });
 await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
@@ -189,6 +188,14 @@ try {
   await page.getByRole('button',{name:'同步设备'}).click();
   await page.getByText('同步完成：'+devices.length+' 个设备，移除 0 个').waitFor();
   await nav('设备');
+  const sourceFilter = page.getByRole('radiogroup',{name:'设备来源'});
+  await sourceFilter.getByRole('radio',{name:'未配置来源'}).check();
+  assert.equal(await device(light.title).count(),0);
+  assert.equal(await device(unknown.title).count(),1);
+  assert.equal(await sourceFilter.getByRole('radio',{name:'未配置来源'}).evaluate(el=>getComputedStyle(el).opacity),'0','public segmented CSS loaded');
+  await sourceFilter.getByRole('radio',{name:'有来源',exact:true}).check();
+  assert.equal(await device(unknown.title).count(),0);
+  await sourceFilter.getByRole('radio',{name:'全部'}).check();
   await search('not found');
   await page.getByText('没有匹配的设备').waitFor();
   await search('');
