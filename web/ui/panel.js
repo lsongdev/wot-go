@@ -65,6 +65,30 @@ const button = (text, run, cls = '') => {
   b.addEventListener('click', run);
   return b;
 };
+function powerSwitch(label, run) {
+  const input = el('input');
+  input.type = 'checkbox';
+  input.setAttribute('role', 'switch');
+  input.setAttribute('aria-label', label);
+  const status = el('span', '状态未知', 'muted');
+  status.setAttribute('role', 'status');
+  const view = el('label', '', 'switch power-toggle');
+  view.append(input, status);
+  input.addEventListener('click', event => {
+    // Keep the thumb on the confirmed value until the device acknowledges it.
+    event.preventDefault();
+    run();
+  });
+  return {
+    view,
+    update(value, disabled) {
+      const known = typeof value === 'boolean';
+      input.checked = value === true;
+      input.disabled = disabled || !known;
+      status.hidden = known;
+    },
+  };
+}
 const link = (text, href, cls = '') => {
   const a = el('a', text, cls);
   a.href = href;
@@ -397,16 +421,13 @@ function deviceCard(thing, origin, signal, pageSignal) {
     });
   }
   let visible = false, busy = false, power, powerTime = 0;
-  const toggle = quick ? button('状态未知', changePower, 'toggle') : null;
+  const toggle = quick ? powerSwitch(thing.title + '开关', changePower) : null;
   const quickKey = quick && readingKey(thing, quick);
 
   function showPower(value, time = 0) {
     power = typeof value === 'boolean' ? value : undefined;
     powerTime = time;
-    toggle.textContent = power === undefined ? '状态未知' : propertyValue(quick, power);
-    if (power === undefined) toggle.removeAttribute('aria-checked');
-    else toggle.setAttribute('aria-checked', String(power));
-    toggle.disabled = !enabled || busy || power === undefined || Date.now() - time >= 15000;
+    toggle.update(power, !enabled || busy || Date.now() - time >= 15000);
   }
 
   async function changePower() {
@@ -419,7 +440,7 @@ function deviceCard(thing, origin, signal, pageSignal) {
     }
     busy = true;
     pendingWrites.add(quickKey);
-    toggle.disabled = true;
+    toggle.update(power, true);
     msg(feedback, '正在写入…');
     try {
       await request(propertyURL(thing, quick), {method: 'PUT', body: !power, signal: pageSignal});
@@ -458,10 +479,8 @@ function deviceCard(thing, origin, signal, pageSignal) {
 
   const jobs = [];
   if (toggle) {
-    toggle.setAttribute('role', 'switch');
-    toggle.setAttribute('aria-label', thing.title + '开关');
     showPower(undefined);
-    head.append(toggle);
+    head.append(toggle.view);
     jobs.push(() => load(quick, showPower));
   }
   if (metrics.length && enabled) {
@@ -676,10 +695,7 @@ function detailPage(page, thing, signal) {
     const picker = property.rgb && readable;
     function syncControls() {
       if (toggle) {
-        if (valid) toggle.setAttribute('aria-checked', String(confirmed));
-        else toggle.removeAttribute('aria-checked');
-        toggle.textContent = valid ? propertyValue(property, confirmed) : '状态未知';
-        toggle.disabled = !enabled || !valid || busy;
+        toggle.update(valid ? confirmed : undefined, !enabled || busy);
       }
       if (!field) return;
       const needsValue = picker || slider;
@@ -751,10 +767,9 @@ function detailPage(page, thing, signal) {
       }
     }
     if (immediate) {
-      toggle = button('状态未知', () => write(() => !confirmed), 'toggle');
-      toggle.setAttribute('role', 'switch');
-      toggle.setAttribute('aria-label', title);
-      inputs.append(toggle);
+      toggle = powerSwitch(title, () => write(() => !confirmed));
+      syncControls();
+      inputs.append(toggle.view);
     } else if (writable) {
       if (picker || slider) {
         field = adjustmentField(property, slider);

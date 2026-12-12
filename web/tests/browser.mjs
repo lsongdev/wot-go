@@ -124,7 +124,7 @@ const server = createServer(async (req, res) => {
   }
   const files = new Set([
     'index.html','panel.js','panel.css','login.css','model.mjs','live.mjs',
-    ...['app','base','color','navbar'].map(name=>'vendor/stylesheets/'+name+'.css'),
+    ...['app','base','color','navbar','switch'].map(name=>'vendor/stylesheets/'+name+'.css'),
   ]);
   const asset = path === '/' ? 'index.html' : path.slice(1);
   if (!files.has(asset)) {res.writeHead(404);return res.end();}
@@ -192,16 +192,18 @@ try {
   await search('');
   const cardToggle = device(light.title).getByRole('switch');
   await cardToggle.scrollIntoViewIfNeeded();
-  await device(light.title).locator('[aria-checked=false]').waitFor();
+  await device(light.title).locator('[role=switch]:enabled:not(:checked)').waitFor();
   const listURL = page.url();
+  assert.equal(await cardToggle.evaluate(el=>getComputedStyle(el).appearance),'none','styled with the common switch');
+  assert.equal(await device(light.title).getByText('关闭',{exact:true}).count(),0);
   await cardToggle.click();
-  await device(light.title).locator('[aria-checked=true]').waitFor();
+  await device(light.title).locator('[role=switch]:checked').waitFor();
   assert.equal(page.url(),listURL);
   assert.deepEqual(writes.shift(),[light.id,'s2-p1',true]);
   failWrite = 's2-p1';
   await cardToggle.click();
   await device(light.title).getByText(/写入失败/).waitFor();
-  assert.equal(await cardToggle.getAttribute('aria-checked'),'true');
+  assert.equal(await cardToggle.isChecked(),true);
   assert.deepEqual(writes.shift(),[light.id,'s2-p1',false]);
   failWrite = '';
   assert.ok([...streams.values()].every(id => buttons.some(button => button.id === id)));
@@ -254,7 +256,7 @@ try {
   await search('客厅');
   await device(light.title).getByRole('link').click();
   const toggle = page.getByRole('switch',{name:'开关',exact:true});
-  await page.locator('[role="switch"][aria-checked="true"]').waitFor();
+  await page.locator('[role="switch"]:checked').waitFor();
   await page.getByText('#F286BC',{exact:true}).waitFor();
   await page.getByText('3500 K',{exact:true}).waitFor();
   assert.equal(await page.getByText('Count',{exact:true}).count(),1,'action parameters live only in their action form');
@@ -291,17 +293,17 @@ try {
   assert.equal(await toggle.isDisabled(),true);
   failRead = '';
   await page.getByRole('button',{name:'刷新状态'}).click();
-  await page.locator('[role="switch"][aria-checked=true]').waitFor();
+  await page.locator('[role="switch"]:checked').waitFor();
   await page.getByText('高级',{exact:true}).click();
   await page.getByText('2 / 2 已订阅',{exact:true}).waitFor();
   values['s2-p1'] = false;
   publish({kind:'properties',name:'s2-p1',status:'value',value:false});
-  await page.locator('[role="switch"][aria-checked=false]').waitFor();
+  await page.locator('[role="switch"]:enabled:not(:checked)').waitFor();
   publish({kind:'events',name:'button',status:'value',value:'single click'});
   await page.getByText('single click',{exact:true}).waitFor();
   for (const stream of streams.keys()) stream.end();
   values['s2-p1'] = true;
-  await page.locator('[role="switch"][aria-checked=true]').waitFor();
+  await page.locator('[role="switch"]:checked').waitFor();
   await page.getByText('定时动作',{exact:true}).click();
   await page.getByLabel('Count',{exact:true}).fill('2');
   await page.getByLabel('提供Action After Finish').check();
@@ -356,7 +358,7 @@ try {
   await page.getByRole('searchbox').focus();
   await device(thermometer.title).getByText('100 %',{exact:true}).waitFor();
   await device(door.title).getByText('检测到移动',{exact:true}).waitFor();
-  await device(light.title).locator('[aria-checked=true]').waitFor();
+  await device(light.title).locator('[role=switch]:checked').waitFor();
   assert.equal(await page.locator('#panel main').evaluate(el=>getComputedStyle(el).paddingInlineStart),'24px');
   assert.equal(await page.locator('#panel main').evaluate(el=>getComputedStyle(el).maxWidth),'1100px');
   await screenshot('desktop-devices');
