@@ -124,7 +124,7 @@ const server = createServer(async (req, res) => {
   }
   const files = new Set([
     'index.html','panel.js','panel.css','login.css','model.mjs','live.mjs',
-    ...['app','base','color','navbar','switch'].map(name=>'vendor/stylesheets/'+name+'.css'),
+    ...['app','base','color','navbar','input'].map(name=>'vendor/stylesheets/'+name+'.css'),
   ]);
   const asset = path === '/' ? 'index.html' : path.slice(1);
   if (!files.has(asset)) {res.writeHead(404);return res.end();}

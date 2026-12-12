@@ -1,0 +1,328 @@
+@import url(./base.css);
+
+:root {
+  /* Input */
+  --input-padding: var(--control-padding-y) var(--control-padding-x);
+  --input-font-size: var(--control-font-size);
+  --input-line-height: var(--control-line-height);
+  --input-border-width: var(--border-width);
+  --input-border-radius: var(--radius-sm);
+  --input-transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+/*
+ * `.input` is the component API. The element selectors keep older pages
+ * working and include input without a type, which HTML treats as text.
+ */
+.input {
+  width: 100%;
+  max-width: 100%;
+  outline: none;
+  box-sizing: border-box;
+  color: var(--input-text, var(--color-text));
+  background: var(--input-bg, var(--color-surface));
+  padding: var(--input-padding);
+  font-size: var(--input-font-size);
+  font-family: inherit;
+  line-height: var(--input-line-height);
+  transition: var(--input-transition);
+  border: var(--input-border-width) solid var(--input-border-color, var(--color-border));
+  border-radius: var(--input-border-radius);
+}
+
+/* A native select sizes its own box from font metrics; pin it to the
+   height the other controls get from their padding. */
+select.input {
+  height: calc(var(--input-font-size) * var(--input-line-height) + 2 * var(--control-padding-y) + 2 * var(--input-border-width));
+}
+
+.input[type="range"] {
+  width: 100%;
+}
+
+.input:hover {
+  border-color: var(--input-border-hover, var(--color-border-strong));
+}
+
+.input:focus-visible {
+  box-shadow: var(--input-focus-shadow, 0 0 0 var(--focus-ring-width) color-mix(in srgb, var(--color-focus) 22%, transparent));
+  border-color: var(--input-border-focus, var(--color-focus));
+}
+
+.input:disabled {
+  cursor: not-allowed;
+  color: var(--input-disabled-text, var(--color-text-disabled));
+  background: var(--input-disabled-bg, var(--color-surface-disabled));
+}
+
+.input::placeholder {
+  color: var(--input-placeholder, var(--color-text-muted));
+}
+
+.input-success {
+  --input-border-color: var(--input-success, var(--color-success));
+}
+
+.input-warning {
+  --input-border-color: var(--input-warning, var(--color-warning));
+}
+
+.input-error,
+.input[aria-invalid="true"] {
+  --input-border-color: var(--input-error, var(--color-danger));
+}
+
+.input-block {
+  width: 100%;
+  display: block;
+}
+
+.input-small {
+  /* Smaller by padding only: text under 16px makes iOS zoom in. */
+  padding: calc(var(--control-padding-y) * 0.65) calc(var(--control-padding-x) * 0.75);
+}
+
+.input-large {
+  font-size: calc(var(--input-font-size) * 1.15);
+  padding: calc(var(--control-padding-y) * 1.15) calc(var(--control-padding-x) * 1.15);
+}
+
+.input-addon {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--control-padding-x);
+  font-size: var(--input-font-size);
+  color: var(--input-addon-text, var(--color-text-muted));
+  background: var(--input-addon-bg, var(--color-surface-subtle));
+  border: var(--input-border-width) solid var(--input-addon-border, var(--input-border-color, var(--color-border)));
+  border-radius: var(--input-border-radius);
+}
+
+.input-group {
+  width: 100%;
+  display: flex;
+  align-items: stretch;
+}
+
+.input-group > :is(.input, .select, .button, .input-addon) {
+  border-radius: 0;
+}
+
+.input-group > :is(.input, .select, .button, .input-addon) + :is(.input, .select, .button, .input-addon) {
+  margin-inline-start: calc(-1 * var(--input-border-width));
+}
+
+.input-group > :is(.input, .select, .button, .input-addon):first-child {
+  border-start-start-radius: var(--input-border-radius);
+  border-end-start-radius: var(--input-border-radius);
+}
+
+.input-group > :is(.input, .select, .button, .input-addon):last-child {
+  border-start-end-radius: var(--input-border-radius);
+  border-end-end-radius: var(--input-border-radius);
+}
+
+/*
+ * Select the first and last controls rather than the first and last DOM
+ * children. This keeps the group intact when it contains labels, help text,
+ * hidden inputs, or other non-visual semantic nodes.
+ */
+.input-group > :nth-child(1 of :is(.input, .select, .button, .input-addon)) {
+  border-start-start-radius: var(--input-border-radius);
+  border-end-start-radius: var(--input-border-radius);
+}
+
+.input-group > :nth-last-child(1 of :is(.input, .select, .button, .input-addon)) {
+  border-start-end-radius: var(--input-border-radius);
+  border-end-end-radius: var(--input-border-radius);
+}
+
+.input-group > :is(.input, .select, .button):focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
+.input-group .input {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+/*
+ * Native checkbox switch: no extra visual elements or JavaScript needed.
+ * <input class="switch" type="checkbox" role="switch" aria-label="Wi-Fi">
+ * <label class="switch"><input type="checkbox" role="switch"> Wi-Fi</label>
+ *
+ * Existing .switch wrappers and their checkbox/label markup still work.
+ * Override --switch-width, --switch-height, --switch-color-on and
+ * --switch-color-off to customize the control.
+ */
+.switch:not(input) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+:is(input.switch[type="checkbox"], .switch input[type="checkbox"]) {
+  --_switch-height: var(--switch-height, calc(var(--switch-size, 16px) + 6px));
+  --_switch-width: var(--switch-width, calc(var(--_switch-height) + 18px));
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  display: inline-grid;
+  align-items: center;
+  position: relative;
+  vertical-align: middle;
+  flex: none;
+  width: var(--_switch-width);
+  height: var(--_switch-height);
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--switch-border-color, var(--color-border));
+  border-radius: 999px;
+  background: var(--switch-color-off, var(--color-text-muted));
+  cursor: pointer;
+  transition: background .18s ease, border-color .18s ease;
+}
+
+:is(input.switch[type="checkbox"], .switch input[type="checkbox"])::before {
+  content: "";
+  width: calc(var(--_switch-height) - 6px);
+  height: calc(var(--_switch-height) - 6px);
+  margin-left: 2px;
+  border-radius: 50%;
+  background: var(--switch-thumb-color, #fff);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
+  transition: transform .18s ease;
+}
+
+:is(input.switch[type="checkbox"], .switch input[type="checkbox"]):checked {
+  background: var(--switch-color-on, var(--color-primary));
+  border-color: var(--switch-color-on, var(--color-primary));
+}
+
+:is(input.switch[type="checkbox"], .switch input[type="checkbox"]):checked::before {
+  transform: translateX(calc(var(--_switch-width) - var(--_switch-height)));
+}
+
+:is(input.switch[type="checkbox"], .switch input[type="checkbox"]):focus-visible {
+  outline: 2px solid var(--color-focus, var(--color-primary));
+  outline-offset: 3px;
+}
+
+:is(input.switch[type="checkbox"], .switch input[type="checkbox"]):disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(input.switch[type="checkbox"], .switch input[type="checkbox"]),
+  :is(input.switch[type="checkbox"], .switch input[type="checkbox"])::before {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  :is(input.switch[type="checkbox"], .switch input[type="checkbox"]) {
+    forced-color-adjust: none;
+    background: Canvas;
+    border-color: ButtonText;
+  }
+  :is(input.switch[type="checkbox"], .switch input[type="checkbox"])::before {
+    background: ButtonText;
+  }
+  :is(input.switch[type="checkbox"], .switch input[type="checkbox"]):checked {
+    background: Highlight;
+    border-color: Highlight;
+  }
+  :is(input.switch[type="checkbox"], .switch input[type="checkbox"]):checked::before {
+    background: HighlightText;
+  }
+  :is(input.switch[type="checkbox"], .switch input[type="checkbox"]):focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+/* Segmented radio group: native single selection, no JS needed.
+ * <div class="segmented">
+ *   <label><input type="radio" name="mode" checked><span>Option</span></label>
+ * </div>
+ */
+.segmented {
+  display: inline-flex;
+  box-sizing: border-box;
+  border: 1px solid var(--segmented-border, var(--color-border));
+  overflow: visible;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--radius-md);
+  background: var(--segmented-bg, var(--color-surface-subtle));
+  vertical-align: middle;
+}
+
+.segmented > label {
+  position: relative;
+  display: block;
+  flex: 1 0 auto;
+  margin: 0;
+  padding: 0;
+  font-weight: 500;
+  text-align: center;
+  cursor: pointer;
+}
+
+.segmented > label > input[type="radio"] {
+  position: absolute;
+  box-sizing: border-box;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segmented > label > span {
+  display: grid;
+  place-items: center;
+  min-height: var(--segmented-min-height, 32px);
+  padding: 4px 8px;
+  box-sizing: border-box;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-family);
+  font-size: var(--segmented-font-size, calc(var(--control-font-size) * .9));
+  line-height: var(--control-line-height);
+  white-space: nowrap;
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
+.segmented input[type="radio"]:checked + span {
+  background: var(--segmented-active-bg, var(--color-primary));
+  color: var(--segmented-active-text, var(--color-on-primary));
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+
+.segmented input[type="radio"]:focus-visible + span {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.segmented input[type="radio"]:disabled {
+  cursor: not-allowed;
+}
+
+.segmented input[type="radio"]:disabled + span {
+  opacity: .5;
+}
+
+@media (forced-colors: active) {
+  .segmented input[type="radio"]:checked + span {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .segmented input[type="radio"]:focus-visible + span {
+    outline-color: Highlight;
+  }
+}
