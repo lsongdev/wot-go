@@ -16,7 +16,7 @@ const light = { id: 'urn:mihome-go:light', title: '客厅灯',
   '@type':'urn:miot-spec-v2:device:light:0000A001:fixture:1', properties:{
     's2-p1':{type:'boolean','@type':miot('on','00000006'), forms:[...forms('power'), sse('power/observe','observeproperty')]},
     's2-p2':{type:'integer',unit:'percentage',minimum:1,maximum:100,'@type':miot('brightness','0000000D'),forms:forms('brightness')},
-    's2-p3':{type:'integer',unit:'rgb',minimum:0,maximum:16777215,multipleOf:1,'@type':miot('color','000000E1'),forms:forms('color')},
+    's2-p3':{type:'integer',unit:'rgb',minimum:1,maximum:16777215,multipleOf:1,'@type':miot('color','0000000E'),forms:forms('color')},
     's2-p4':{type:'integer',unit:'kelvin',minimum:2700,maximum:6500,multipleOf:100,'@type':miot('color-temperature','0000000F'),forms:forms('warmth')},
     count:{title:'Count',type:'integer'},
     after_finish:{title:'Action After Finish',type:'string'},
@@ -36,6 +36,13 @@ const thermometer = {id:'urn:zigbee-go:sensor',title:'卧室温湿度计',proper
 const door = {id:'urn:zigbee-go:door',title:'玄关门磁和人体',properties:{
   contact:{type:'boolean',readOnly:true,forms:forms('contact')},
   motion:{type:'boolean',readOnly:true,forms:forms('motion')},
+  occupancy:{type:'boolean',readOnly:true,forms:forms('occupancy')},
+}};
+const repellent = {id:'urn:mihome-go:repellent',title:'米家智能驱蚊器2',
+  '@type':'urn:miot-spec-v2:device:mosquito-dispeller:0000A065:fixture:1',properties:{
+    's1-p1':{title:'Device Manufacturer',type:'string',readOnly:true,forms:forms('manufacturer')},
+    's7-p1':{type:'boolean','@type':miot('on','00000006'),forms:forms('repellent-power')},
+    's7-p2':{type:'integer','@type':miot('repellent-left-level','0000009B'),unit:'percentage',readOnly:true,forms:forms('repellent-level')},
 }};
 const unavailable = {id:'urn:zigbee-go:unavailable',title:'暂无读数的温度计',properties:thermometer.properties};
 const boundOnly = {id:'urn:fixture:bound-only',title:'仅配置来源的设备'};
@@ -45,8 +52,8 @@ const generic = {id:'urn:fixture:generic',title:'通用探测器',properties:{
 }};
 const distant = {id:'urn:zigbee-go:distant',title:'远处的温度计',properties:thermometer.properties};
 const fillers = Array.from({length:16}, (_, i) => ({id:'urn:fixture:filler:'+i,title:'Filler '+i}));
-const devices = [light, thermometer, door, unavailable, boundOnly, unknown, generic, ...fillers, distant];
-const values = {'s2-p1':false,'s2-p2':42,'s2-p3':15894204,'s2-p4':3500,temperature:14.8,humidity:20,battery:100,contact:true,motion:true,mode:false};
+const devices = [light, thermometer, door, repellent, unavailable, boundOnly, unknown, generic, ...fillers, distant];
+const values = {'s2-p1':false,'s2-p2':42,'s2-p3':15894204,'s2-p4':3500,temperature:14.8,humidity:20,battery:100,contact:true,motion:true,occupancy:false,'s7-p1':true,'s7-p2':68,mode:false};
 const readCounts = new Map(), writes = [], actions = [];
 let synced = false, active = 0, maxActive = 0, trackReads = false, failWrite = '', failRead = '';
 const streams = new Set();
@@ -170,6 +177,13 @@ try {
   await search('玄关');
   await page.getByText('检测到移动',{exact:true}).waitFor();
   await page.getByText('关闭',{exact:true}).waitFor();
+  await device(door.title).getByText('人体存在',{exact:true}).waitFor();
+  await device(door.title).getByText('无人',{exact:true}).waitFor();
+  await search('驱蚊器');
+  await device(repellent.title).getByText('开启',{exact:true}).waitFor();
+  await device(repellent.title).getByText('68 %',{exact:true}).waitFor();
+  assert.equal(await device(repellent.title).getByRole('switch').count(),0);
+  assert.equal(await device(repellent.title).getByText('Device Manufacturer').count(),0);
   await search('暂无读数');
   await device(unavailable.title).getByText('在线状态未知').waitFor();
   assert.equal(await device(unavailable.title).getByText('—',{exact:true}).count(),3);
@@ -201,6 +215,10 @@ try {
   await color.getByRole('button',{name:'应用'}).click();
   await color.locator('.value').getByText('#1122AA',{exact:true}).waitFor();
   assert.deepEqual(writes.shift(),[light.id,'s2-p3',0x1122aa]);
+  await picker.fill('#000000');
+  await color.getByRole('button',{name:'应用'}).click();
+  await color.getByText(/不支持纯黑色/).waitFor();
+  assert.equal(writes.length,0);
   failWrite = 's2-p3';
   await picker.fill('#018800');
   await color.getByRole('button',{name:'应用'}).click();
@@ -243,7 +261,7 @@ try {
   await page.getByText('fixture · 自动同步',{exact:true}).first().waitFor();
   for (let i=0;i<100 && streams.size;i++) await new Promise(resolve=>setTimeout(resolve,20));
   assert.equal(streams.size,0,'leaving detail closes live streams');
-  assert.equal(await page.getByRole('button',{name:'删除',exact:true}).count(),devices.length-7);
+  assert.equal(await page.getByRole('button',{name:'删除',exact:true}).count(),devices.length-8);
   await page.setViewportSize({width:1280,height:800});
   await page.emulateMedia({colorScheme:'dark'});
   await nav('设备');
@@ -263,7 +281,9 @@ try {
   assert.equal(await page.getByRole('button',{name:'写入',exact:true}).count(),0);
   await nav('设备');
   await search('');
+  await page.getByRole('searchbox').focus();
   await page.getByText('14.8 °C',{exact:true}).waitFor();
+  await page.waitForLoadState('networkidle');
   trackReads = true;
   const reading = page.getByText('14.8 °C',{exact:true});
   const oldReading = await reading.elementHandle();

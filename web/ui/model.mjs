@@ -1,6 +1,6 @@
 const labels = {
   on: '开关', on_off: '开关', brightness: '亮度', temperature: '温度',
-  humidity: '湿度', contact: '门窗状态', occupancy: '占用', motion: '人体移动',
+  humidity: '湿度', repellent: '药剂余量', contact: '门窗状态', occupancy: '人体存在', motion: '人体移动',
   battery: '电池电量', battery_low: '低电量', illuminance: '光照',
   color_temperature: '色温', color: '颜色', power: '功率', energy: '耗电量',
   voltage: '电压', current: '电流', action: '动作',
@@ -69,12 +69,13 @@ export function supportsLive(schema, op) {
   });
 }
 
-const metricKinds = ['temperature', 'humidity', 'battery', 'contact', 'motion', 'occupancy', 'battery_low'];
+const metricKinds = ['temperature', 'humidity', 'battery', 'contact', 'motion', 'occupancy', 'battery_low', 'repellent'];
 const controlKinds = ['on', 'brightness', 'color_temperature', 'color'];
 const miotKinds = {
   on: 'on', brightness: 'brightness', 'color-temperature': 'color_temperature', color: 'color',
   temperature: 'temperature', 'relative-humidity': 'humidity', 'battery-level': 'battery',
   'door-state': 'contact', 'contact-state': 'contact', 'motion-state': 'motion',
+  'repellent-left-level': 'repellent',
 };
 const nativeKinds = {on: 'on', on_off: 'on', brightness: 'brightness', color_temperature: 'color_temperature',
   color: 'color', temperature: 'temperature', humidity: 'humidity', battery: 'battery',
@@ -99,10 +100,10 @@ export function deviceProperties(thing) {
     const writable = supports(schema, 'writeproperty');
     const quick = light && kind === 'on' && schema.type === 'boolean' && !schema.enum && readable && writable;
     const numeric = ['integer', 'number'].includes(schema.type);
-    const metric = metricKinds.includes(kind) && readable && (['temperature', 'humidity', 'battery'].includes(kind)
+    const metric = metricKinds.includes(kind) && readable && (['temperature', 'humidity', 'battery', 'repellent'].includes(kind)
       ? numeric && Boolean(schema.unit) : schema.type === 'boolean');
     const rgb = kind === 'color' && schema.type === 'integer' && schema.unit === 'rgb' &&
-      schema.minimum === 0 && schema.maximum === 0xffffff && (schema.multipleOf ?? 1) === 1 && !schema.enum;
+      [0, 1].includes(schema.minimum) && schema.maximum === 0xffffff && (schema.multipleOf ?? 1) === 1 && !schema.enum;
     const step = schema.multipleOf ?? (schema.type === 'integer' ? 1 : undefined);
     const range = ['brightness', 'color_temperature'].includes(kind) && numeric && schema.unit &&
       !schema.enum && Number.isFinite(schema.minimum) && Number.isFinite(schema.maximum) &&
@@ -124,9 +125,11 @@ export function rgbHex(value) {
     ? '#' + value.toString(16).padStart(6, '0').toUpperCase() : undefined;
 }
 
-export function rgbNumber(hex) {
+export function rgbNumber(hex, minimum = 0) {
   if (!/^#[0-9a-f]{6}$/i.test(hex)) throw new Error('请选择有效颜色');
-  return Number.parseInt(hex.slice(1), 16);
+  const value = Number.parseInt(hex.slice(1), 16);
+  if (value < minimum) throw new Error('该设备不支持纯黑色，请使用开关关闭灯光。');
+  return value;
 }
 
 export function propertyValue(property, value) {

@@ -277,9 +277,7 @@ function devicesPage(page) {
           observer.observe(card);
         }
       }
-      const heading = box('group-head', el('h2', title));
-      if (origin && origin !== title) heading.append(el('span', origin, 'muted'));
-      list.append(heading, grid);
+      list.append(el('h2', title), grid);
     }
   }
   for (const [value,text] of [['','全部'],['bound','已绑定'],['unbound','未绑定']]) {
@@ -294,9 +292,10 @@ function devicesPage(page) {
 }
 function deviceCard(thing, origin, signal, pageSignal) {
   const options = deviceProperties(thing);
-  const metrics = options.filter(p => p.metric).slice(0, 4);
-  const switches = options.filter(p => p.quick);
-  const quick = switches.length === 1 ? switches[0] : null;
+  const powerProperties = options.filter(p => p.kind === 'on' && p.readable && p.schema.type === 'boolean');
+  const powerProperty = powerProperties.length === 1 ? powerProperties[0] : null;
+  const quick = powerProperty?.quick ? powerProperty : null;
+  const metrics = options.filter(p => p.metric || (p === powerProperty && !quick)).slice(0, 4);
   const enabled = Boolean(origin && state.token);
   const title = link(thing.title, detailURL(thing.id), 'device-link');
   const head = box('device-head', title);
@@ -511,7 +510,7 @@ function adjustmentField(property, slider) {
   if (slider) Object.assign(input, property.range);
   return {
     input,
-    read: () => slider ? input.valueAsNumber : rgbNumber(input.value),
+    read: () => slider ? input.valueAsNumber : rgbNumber(input.value, property.schema.minimum),
     set: value => { input.value = slider ? String(value) : rgbHex(value) ?? ''; },
   };
 }
@@ -549,7 +548,7 @@ function detailPage(page, thing, signal) {
   const actions = Object.entries(thing.actions || {});
   const events = Object.entries(thing.events || {});
   const commonLoaders = [], advancedLoaders = [];
-  const onlyQuick = properties.filter(p => p.quick).length === 1;
+  const onlyQuick = properties.filter(p => p.kind === 'on' && p.readable && p.schema.type === 'boolean').length === 1;
   const main = box('card list');
   const fields = box('card list');
   const advanced = el('details', '', 'card advanced');
@@ -681,7 +680,7 @@ function detailPage(page, thing, signal) {
       save = button(picker || slider ? '应用' : '写入', () => write(field.read), 'primary');
       field.input.addEventListener('input', () => {
         dirty = true;
-        if (preview) preview.textContent = propertyValue(property, field.read());
+        if (preview) preview.textContent = picker ? field.input.value.toUpperCase() : propertyValue(property, field.read());
         syncControls();
       });
       inputs.append(field.input);

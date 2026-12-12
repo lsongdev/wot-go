@@ -43,16 +43,18 @@ test('light shortcuts require explicit semantics, a known boolean and both opera
 });
 
 test('color picker requires documented 24-bit RGB bounds and preserves all channels', () => {
-  const schema = {type:'integer','@type':'urn:miot-spec-v2:property:color:000000E1',unit:'rgb',
+  const schema = {type:'integer','@type':'urn:miot-spec-v2:property:color:0000000E',unit:'rgb',
     minimum:0,maximum:16777215,multipleOf:1,forms:[{href:'/color'}]};
   const properties = p => deviceProperties({id:'urn:fixture:1',properties:{p}})[0];
   assert.equal(properties(schema).rgb,true);
-  for (const extra of [{maximum:4294967295},{unit:'unknown'},{enum:[0,1]}, {'@type':'urn:fixture:color'}]) {
+  assert.equal(properties({...schema,minimum:1}).rgb,true);
+  for (const extra of [{minimum:2},{maximum:4294967295},{unit:'unknown'},{enum:[0,1]}, {'@type':'urn:fixture:color'}]) {
     assert.equal(properties({...schema,...extra}).rgb,false);
   }
   for (const value of [0,1,0x1122aa,15894204,0xffffff]) assert.equal(rgbNumber(rgbHex(value)),value);
   assert.equal(rgbHex(0x1000000),undefined);
   assert.throws(() => rgbNumber('#123'));
+  assert.throws(() => rgbNumber('#000000',1));
 });
 
 test('use the native contact polarity and leave undocumented numeric door state generic', () => {
