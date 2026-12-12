@@ -6,6 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <title>WoT Gateway</title>
   <link rel="stylesheet" href="/vendor/stylesheets/app.css">
+  <link rel="stylesheet" href="/vendor/stylesheets/navbar.css">
   <link rel="stylesheet" href="/panel.css">
   <link rel="stylesheet" href="/login.css">
   <script type="module" src="/panel.js"></script>
@@ -31,16 +32,16 @@
     </main>
   </div>
   <div id="panel" hidden>
-    <header class="topbar">
-      <div class="container nav">
-        <a class="brand" href="#/"><span class="mark">◆</span> WoT Gateway</a>
-        <nav aria-label="主导航">
-          <a data-nav="devices" href="#/">设备</a>
-          <a data-nav="sources" href="#/sources">来源</a>
-          <a data-nav="registry" href="#/registry">目录</a>
-        </nav>
-        <button id="logout" type="button" class="quiet" hidden>退出</button>
-      </div>
+    <header class="navbar container">
+      <a class="navbar-brand" href="#/"><span class="navbar-brand-mark" aria-hidden="true">◆</span><h1>WoT Gateway</h1></a>
+      <nav aria-label="主导航">
+        <a data-nav="devices" href="#/">设备</a>
+        <a data-nav="sources" href="#/sources">来源</a>
+        <a data-nav="registry" href="#/registry">目录</a>
+      </nav>
+      <nav aria-label="账户" id="account-nav" hidden>
+        <button id="logout" type="button">退出</button>
+      </nav>
     </header>
     <main class="container stack">
       <div id="notice" role="status" hidden></div>

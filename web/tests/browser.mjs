@@ -122,8 +122,12 @@ const server = createServer(async (req, res) => {
     }
     return json(res,{error:'Not found'},404);
   }
-  const asset = {'/':'index.html','/panel.js':'panel.js','/panel.css':'panel.css','/model.mjs':'model.mjs','/live.mjs':'live.mjs'}[path];
-  if (!asset) {res.writeHead(404);return res.end();}
+  const files = new Set([
+    'index.html','panel.js','panel.css','login.css','model.mjs','live.mjs',
+    ...['app','base','color','navbar'].map(name=>'vendor/stylesheets/'+name+'.css'),
+  ]);
+  const asset = path === '/' ? 'index.html' : path.slice(1);
+  if (!files.has(asset)) {res.writeHead(404);return res.end();}
   const type = asset.endsWith('.html')?'text/html':asset.endsWith('.css')?'text/css':'text/javascript';
   res.writeHead(200,{'Content-Type':type,'Content-Security-Policy':"default-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});
   res.end(await readFile(join(ui,asset)));
@@ -144,7 +148,7 @@ try {
   const device = title => page.locator('.device-card').filter({has:page.getByRole('link',{name:title,exact:true})});
   const propertyRow = title => page.locator('.property-row').filter({has:page.getByText(title,{exact:true})});
   const search = text => page.getByRole('searchbox').fill(text);
-  const nav = name => page.getByRole('navigation').getByRole('link',{name,exact:true}).click();
+  const nav = name => page.getByRole('navigation',{name:'主导航'}).getByRole('link',{name,exact:true}).click();
   await page.goto('http://127.0.0.1:'+server.address().port);
   await page.getByLabel('管理令牌').fill('fixture');
   await page.getByRole('button',{name:'登录',exact:true}).click();
@@ -198,6 +202,8 @@ try {
   failWrite = '';
   assert.ok([...streams.values()].every(id => buttons.some(button => button.id === id)));
   assert.equal(readCounts.has(distant.id),false,'below-fold cards stay unread');
+  assert.equal(await page.locator('#panel main').evaluate(el=>getComputedStyle(el).paddingInlineStart),'16px');
+  assert.equal(await page.locator('.navbar').evaluate(el=>getComputedStyle(el).minHeight),'48px');
   await screenshot('mobile-devices');
   await search('卧室');
   await page.getByText('14.8 °C',{exact:true}).waitFor();
@@ -347,6 +353,8 @@ try {
   await device(thermometer.title).getByText('100 %',{exact:true}).waitFor();
   await device(door.title).getByText('检测到移动',{exact:true}).waitFor();
   await device(light.title).locator('[aria-checked=true]').waitFor();
+  assert.equal(await page.locator('#panel main').evaluate(el=>getComputedStyle(el).paddingInlineStart),'24px');
+  assert.equal(await page.locator('#panel main').evaluate(el=>getComputedStyle(el).maxWidth),'1100px');
   await screenshot('desktop-devices');
   await search('客厅');
   await device(light.title).getByRole('link').click();

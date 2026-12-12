@@ -158,7 +158,7 @@ async function login(credential, restoring = false) {
     $('login').hidden = true;
     $('session-check').hidden = true;
     $('panel').hidden = false;
-    $('logout').hidden = !credential;
+    $('account-nav').hidden = !credential;
     await loadSources();
     route();
   } catch (e) {
@@ -224,6 +224,7 @@ function route() {
   }
   state.route = { section, id };
   for (const a of document.querySelectorAll('[data-nav]')) {
+    a.classList.toggle('active', a.dataset.nav === section);
     if (a.dataset.nav === section) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
