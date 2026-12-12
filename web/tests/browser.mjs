@@ -1,48 +1,114 @@
-// Browser acceptance test; run with Playwright available as a development tool.
+// Run with Playwright installed. WOT_SCREENSHOTS optionally saves the tested layouts.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
 const ui = fileURLToPath(new URL('../ui/', import.meta.url));
-const id = 'urn:zigbee-go:fixture';
-const item = { id, title:'Living room light', properties:{
-  on_off:{type:'boolean',forms:[{href:'https://gateway.test/things/light/power'},{href:'https://gateway.test/things/light/power/observe',subprotocol:'sse',op:'observeproperty'}]},
-  temperature:{type:'number',unit:'°C',readOnly:true,forms:[{href:'https://gateway.test/things/light/temp'}]},
-}, actions:{ reset:{forms:[{href:'https://gateway.test/things/light/reset'}]} }, events:{button:{title:'Button event',data:{type:'string'},forms:[{href:'https://gateway.test/things/light/button',subprotocol:'sse',op:'subscribeevent'}]}} };
-let synced = false, power = false, writes = 0, actions = 0;
+const screenshots = process.env.WOT_SCREENSHOTS;
+const origin = 'https://gateway.test';
+const forms = (name, op) => [{href: origin + '/things/fixture/' + name, ...(op ? {op} : {})}];
+const sse = (name, op) => ({href: origin + '/things/fixture/' + name, subprotocol:'sse', op});
+const miot = (name, code) => 'urn:miot-spec-v2:property:' + name + ':' + code + ':fixture:1';
+const light = { id: 'urn:mihome-go:light', title: '客厅灯',
+  '@type':'urn:miot-spec-v2:device:light:0000A001:fixture:1', properties:{
+    's2-p1':{type:'boolean','@type':miot('on','00000006'), forms:[...forms('power'), sse('power/observe','observeproperty')]},
+    's2-p2':{type:'integer',unit:'percentage',minimum:1,maximum:100,'@type':miot('brightness','0000000D'),forms:forms('brightness')},
+    's2-p3':{type:'integer',unit:'rgb',minimum:0,maximum:16777215,multipleOf:1,'@type':miot('color','000000E1'),forms:forms('color')},
+    's2-p4':{type:'integer',unit:'kelvin',minimum:2700,maximum:6500,multipleOf:100,'@type':miot('color-temperature','0000000F'),forms:forms('warmth')},
+    count:{title:'Count',type:'integer'},
+    after_finish:{title:'Action After Finish',type:'string'},
+    write_param:{title:'独立只写属性',type:'string',writeOnly:true,forms:forms('write-param','writeproperty')},
+  }, actions:{ timer:{title:'定时动作',forms:forms('timer'),input:{
+    type:'object',additionalProperties:false,required:['count'],properties:{
+      count:{title:'Count',type:'integer',minimum:1},
+      after_finish:{title:'Action After Finish',type:'string',enum:['keep','off']},
+      params:{title:'Common Params',type:'object'},
+    },
+  }} }, events:{button:{title:'Button event',data:{type:'string'},forms:[sse('button','subscribeevent')]}} };
+const thermometer = {id:'urn:zigbee-go:sensor',title:'卧室温湿度计',properties:{
+  temperature:{type:'number',unit:'°C',readOnly:true,forms:forms('temperature')},
+  humidity:{type:'number',unit:'%',readOnly:true,forms:forms('humidity')},
+  battery:{type:'number',unit:'%',readOnly:true,forms:forms('battery')},
+}};
+const door = {id:'urn:zigbee-go:door',title:'玄关门磁和人体',properties:{
+  contact:{type:'boolean',readOnly:true,forms:forms('contact')},
+  motion:{type:'boolean',readOnly:true,forms:forms('motion')},
+}};
+const unavailable = {id:'urn:zigbee-go:unavailable',title:'暂无读数的温度计',properties:thermometer.properties};
+const boundOnly = {id:'urn:fixture:bound-only',title:'仅配置来源的设备'};
+const unknown = {id:'urn:fixture:manual',title:'未绑定设备',properties:thermometer.properties};
+const generic = {id:'urn:fixture:generic',title:'通用探测器',properties:{
+  mode:{type:'boolean',title:'测试模式',forms:forms('mode')},
+}};
+const distant = {id:'urn:zigbee-go:distant',title:'远处的温度计',properties:thermometer.properties};
+const fillers = Array.from({length:16}, (_, i) => ({id:'urn:fixture:filler:'+i,title:'Filler '+i}));
+const devices = [light, thermometer, door, unavailable, boundOnly, unknown, generic, ...fillers, distant];
+const values = {'s2-p1':false,'s2-p2':42,'s2-p3':15894204,'s2-p4':3500,temperature:14.8,humidity:20,battery:100,contact:true,motion:true,mode:false};
+const readCounts = new Map(), writes = [], actions = [];
+let synced = false, active = 0, maxActive = 0, trackReads = false, failWrite = '', failRead = '';
 const streams = new Set();
-const publish = (msg)=>{ for(const stream of streams) stream.write('data: '+JSON.stringify(msg)+'\n\n'); };
-const json = (res,value,code=200) => { res.writeHead(code,{'Content-Type':'application/json'}); res.end(JSON.stringify(value)); };
-const server = createServer(async (req,res)=>{
+const publish = msg => {
+  for (const stream of streams) stream.write('data: '+JSON.stringify(msg)+'\n\n');
+};
+const json = (res, value, code = 200) => {
+  res.writeHead(code, {'Content-Type':'application/json'});
+  res.end(JSON.stringify(value));
+};
+async function body(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  return JSON.parse(Buffer.concat(chunks).toString());
+}
+const server = createServer(async (req, res) => {
   const path = new URL(req.url,'http://localhost').pathname;
   if (path === '/things' || path.startsWith('/api/')) {
     if (req.headers.authorization !== 'Bearer fixture') return json(res,{error:'Unauthorized'},401);
-    if (path === '/things') return json(res,synced?[item]:[]);
-    if (path === '/api/sources') return json(res,synced?{[id]:'https://gateway.test'}:{});
-    if (path === '/api/gateways') return json(res,[{name:'zigbee',url:'https://gateway.test/things',count:synced?1:0,ids:synced?[id]:[]}]);
-    if (path === '/api/gateways/zigbee/sync' && req.method==='POST') { synced=true; return json(res,{imported:1,removed:0,skipped:0}); }
-    const route = decodeURIComponent(path);
-    if (route.endsWith('/live')) {
+    if (path === '/things') return json(res,synced ? devices : []);
+    const managed = devices.filter(d => d !== unknown && !fillers.includes(d));
+    if (path === '/api/sources') return json(res,synced ? Object.fromEntries(managed.map(d => [d.id,d === distant ? 'https://distant.test' : origin])) : {});
+    if (path === '/api/gateways') return json(res,[{name:'fixture',url:origin+'/things',count:synced ? managed.length : 0,ids:synced ? managed.map(d=>d.id) : []}]);
+    if (path === '/api/gateways/fixture/sync' && req.method === 'POST') {
+      synced = true;
+      return json(res,{imported:devices.length,removed:0,skipped:0});
+    }
+    const [, , , id, kind, name] = decodeURIComponent(path).split('/');
+    if (kind === 'live') {
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});
       res.flushHeaders();
       streams.add(res);
       res.on('close',()=>streams.delete(res));
-      for(const [kind,name] of [['properties','on_off'],['events','button']]) res.write('data: '+JSON.stringify({kind,name,status:'connected',value:null})+'\n\n');
+      for (const [kind,name] of [['properties','s2-p1'],['events','button']]) {
+        res.write('data: '+JSON.stringify({kind,name,status:'connected',value:null})+'\n\n');
+      }
       return;
     }
-    if (route.endsWith('/properties/on_off')) {
-      if (req.method==='PUT') {
-        const chunks=[]; for await (const chunk of req) chunks.push(chunk);
-        power=JSON.parse(Buffer.concat(chunks).toString()); writes++;
-        res.writeHead(204); return res.end();
+    if (kind === 'properties' && req.method === 'GET') {
+      const tracked = trackReads;
+      if (tracked) {
+        active++;
+        maxActive = Math.max(maxActive, active);
       }
-      return json(res,{value:power});
+      readCounts.set(id, (readCounts.get(id) || 0) + 1);
+      await new Promise(resolve => setTimeout(resolve, 35));
+      if (tracked) active--;
+      if (id === unavailable.id || name === failRead) return json(res,{error:'读数暂不可用'},502);
+      if (Object.hasOwn(values,name)) return json(res,{value:values[name]});
     }
-    if (route.endsWith('/properties/temperature')) return json(res,{value:21.5});
-    if (route.endsWith('/actions/reset') && req.method==='POST') { actions++; return json(res,{value:null}); }
+    if (kind === 'properties' && req.method === 'PUT') {
+      const value = await body(req);
+      writes.push([id,name,value]);
+      if (name === failWrite || name === 'temperature') return json(res,{error:'设备拒绝写入'},422);
+      values[name] = value;
+      res.writeHead(204);
+      return res.end();
+    }
+    if (kind === 'actions' && name === 'timer' && req.method === 'POST') {
+      actions.push(await body(req));
+      return json(res,{value:null});
+    }
     return json(res,{error:'Not found'},404);
   }
   const asset = {'/':'index.html','/panel.js':'panel.js','/panel.css':'panel.css','/model.mjs':'model.mjs','/live.mjs':'live.mjs'}[path];
@@ -51,59 +117,176 @@ const server = createServer(async (req,res)=>{
   res.writeHead(200,{'Content-Type':type,'Content-Security-Policy':"default-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});
   res.end(await readFile(join(ui,asset)));
 });
-await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+
 let browser;
 try {
-  browser = await chromium.launch({headless:true});
-  const page = await browser.newPage({viewport:{width:390,height:844}});
-  const failures=[]; page.on('pageerror',err=>failures.push(err.message));
+  if (screenshots) await mkdir(screenshots,{recursive:true});
+  browser = await chromium.launch({headless:true,executablePath:process.env.WOT_CHROME});
+  const page = await browser.newPage({viewport:{width:390,height:844},colorScheme:'light'});
+  const failures = [];
+  page.on('pageerror',err => failures.push(err.message));
+  const screenshot = async name => {
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true,name);
+    if (screenshots) await page.screenshot({path:join(screenshots,name+'.png')});
+  };
+  const device = title => page.locator('.device-card').filter({has:page.getByRole('link',{name:title,exact:true})});
+  const propertyRow = title => page.locator('.property-row').filter({has:page.getByText(title,{exact:true})});
+  const search = text => page.getByRole('searchbox').fill(text);
+  const nav = name => page.getByRole('navigation').getByRole('link',{name,exact:true}).click();
   await page.goto('http://127.0.0.1:'+server.address().port);
   await page.getByLabel('管理令牌').fill('fixture');
   await page.getByRole('button',{name:'登录',exact:true}).click();
-  await page.getByRole('link',{name:'来源',exact:true}).click();
+  await nav('来源');
   await page.getByRole('button',{name:'同步设备'}).click();
-  await page.getByText('同步完成：1 个设备，移除 0 个').waitFor();
-  await page.getByRole('link',{name:'设备',exact:true}).click();
-  await page.getByRole('searchbox').fill('not found');
+  await page.getByText('同步完成：'+devices.length+' 个设备，移除 0 个').waitFor();
+  await nav('设备');
+  await search('not found');
   await page.getByText('没有匹配的设备').waitFor();
-  await page.getByRole('searchbox').fill('Living');
-  await page.getByRole('link',{name:/Living room light/}).click();
-  const toggle=page.getByRole('switch',{name:'开关'});
-  await page.locator('[role="switch"][aria-checked="false"]').waitFor();
-  await page.getByText('21.5 °C',{exact:true}).waitFor();
-  await toggle.click();
+  await search('');
+  const cardToggle = device(light.title).getByRole('switch');
+  await cardToggle.scrollIntoViewIfNeeded();
+  await device(light.title).locator('[aria-checked=false]').waitFor();
+  const listURL = page.url();
+  await cardToggle.click();
+  await device(light.title).locator('[aria-checked=true]').waitFor();
+  assert.equal(page.url(),listURL);
+  assert.deepEqual(writes.shift(),[light.id,'s2-p1',true]);
+  failWrite = 's2-p1';
+  await cardToggle.click();
+  await device(light.title).getByText(/写入失败/).waitFor();
+  assert.equal(await cardToggle.getAttribute('aria-checked'),'true');
+  assert.deepEqual(writes.shift(),[light.id,'s2-p1',false]);
+  failWrite = '';
+  assert.equal(streams.size,0);
+  assert.equal(readCounts.has(distant.id),false,'below-fold cards stay unread');
+  await screenshot('mobile-devices');
+  await search('卧室');
+  await page.getByText('14.8 °C',{exact:true}).waitFor();
+  await page.getByText('20 %',{exact:true}).waitFor();
+  await page.getByText('100 %',{exact:true}).waitFor();
+  assert.equal(await device(thermometer.title).getByRole('switch').count(),0);
+  await screenshot('mobile-sensor');
+  await search('玄关');
+  await page.getByText('检测到移动',{exact:true}).waitFor();
+  await page.getByText('关闭',{exact:true}).waitFor();
+  await search('暂无读数');
+  await device(unavailable.title).getByText('在线状态未知').waitFor();
+  assert.equal(await device(unavailable.title).getByText('—',{exact:true}).count(),3);
+  await search('未绑定设备');
+  await device(unknown.title).getByText('未绑定',{exact:true}).waitFor();
+  assert.equal(readCounts.has(unknown.id),false);
+  await search('仅配置');
+  await device(boundOnly.title).getByText('仅绑定',{exact:true}).waitFor();
+  await search('客厅');
+  await device(light.title).getByRole('link').click();
+  const toggle = page.getByRole('switch',{name:'开关',exact:true});
   await page.locator('[role="switch"][aria-checked="true"]').waitFor();
-  assert.equal(writes,1);
+  await page.getByText('#F286BC',{exact:true}).waitFor();
+  await page.getByText('3500 K',{exact:true}).waitFor();
+  assert.equal(await page.getByText('Count',{exact:true}).count(),1,'action parameters live only in their action form');
+  assert.equal(await page.getByText('Count',{exact:true}).isVisible(),false);
+  await screenshot('mobile-light');
+  const brightness = propertyRow('亮度');
+  await brightness.getByRole('slider').fill('70');
+  await brightness.getByRole('slider').fill('75');
+  assert.equal(writes.length,0);
+  await brightness.getByRole('button',{name:'应用'}).click();
+  await brightness.getByText('75 %',{exact:true}).waitFor();
+  assert.deepEqual(writes.shift(),[light.id,'s2-p2',75]);
+  const color = propertyRow('颜色');
+  const picker = color.locator('input[type=color]');
+  assert.equal(await picker.inputValue(),'#f286bc');
+  await picker.fill('#1122aa');
+  await color.getByRole('button',{name:'应用'}).click();
+  await color.locator('.value').getByText('#1122AA',{exact:true}).waitFor();
+  assert.deepEqual(writes.shift(),[light.id,'s2-p3',0x1122aa]);
+  failWrite = 's2-p3';
+  await picker.fill('#018800');
+  await color.getByRole('button',{name:'应用'}).click();
+  await color.getByText(/写入失败/).waitFor();
+  assert.equal(await picker.inputValue(),'#1122aa');
+  assert.deepEqual(writes.shift(),[light.id,'s2-p3',0x018800]);
+  failWrite = '';
+  failRead = 's2-p1';
+  await page.getByRole('button',{name:'刷新状态'}).click();
+  await page.getByText(/上次读数 · 刷新失败/).waitFor();
+  assert.equal(await toggle.isDisabled(),true);
+  failRead = '';
+  await page.getByRole('button',{name:'刷新状态'}).click();
+  await page.locator('[role="switch"][aria-checked=true]').waitFor();
+  await page.getByText('高级',{exact:true}).click();
   await page.getByText('2 / 2 已订阅',{exact:true}).waitFor();
-  power=false;
-  publish({kind:'properties',name:'on_off',status:'value',value:false});
-  await page.locator('[role="switch"][aria-checked="false"]').waitFor();
+  values['s2-p1'] = false;
+  publish({kind:'properties',name:'s2-p1',status:'value',value:false});
+  await page.locator('[role="switch"][aria-checked=false]').waitFor();
   publish({kind:'events',name:'button',status:'value',value:'single click'});
   await page.getByText('single click',{exact:true}).waitFor();
-  // Simulate a connection gap and a device changing while disconnected.
-  for(const stream of streams) stream.end();
-  power=true;
-  await page.locator('[role="switch"][aria-checked="true"]').waitFor();
-  await page.getByText('2 / 2 已订阅',{exact:true}).waitFor();
+  for (const stream of streams) stream.end();
+  values['s2-p1'] = true;
+  await page.locator('[role="switch"][aria-checked=true]').waitFor();
+  await page.getByText('定时动作',{exact:true}).click();
+  await page.getByLabel('Count',{exact:true}).fill('2');
+  await page.getByLabel('提供Action After Finish').check();
+  await page.getByLabel('Action After Finish',{exact:true}).selectOption({label:'off'});
+  page.once('dialog',dialog=>dialog.dismiss());
+  await page.getByRole('button',{name:'执行',exact:true}).click();
+  assert.equal(actions.length,0);
+  page.once('dialog',dialog=>dialog.accept());
   await page.getByRole('button',{name:'执行',exact:true}).click();
   await page.getByText('执行成功',{exact:true}).waitFor();
-  assert.equal(actions,1);
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
-  await page.getByRole('link',{name:'目录',exact:true}).click();
-  await page.getByText('zigbee · 自动同步',{exact:true}).waitFor();
-  for(let i=0;i<100 && streams.size;i++) await new Promise(resolve=>setTimeout(resolve,20));
+  assert.deepEqual(actions,[{count:2,after_finish:'off'}]);
+  await page.getByText('Thing Description',{exact:true}).click();
+  await page.locator('pre').filter({hasText:'"after_finish"'}).waitFor();
+  await screenshot('mobile-advanced');
+  await nav('目录');
+  await page.getByText('fixture · 自动同步',{exact:true}).first().waitFor();
+  for (let i=0;i<100 && streams.size;i++) await new Promise(resolve=>setTimeout(resolve,20));
   assert.equal(streams.size,0,'leaving detail closes live streams');
-  assert.equal(await page.getByRole('button',{name:'删除',exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'删除',exact:true}).count(),devices.length-7);
   await page.setViewportSize({width:1280,height:800});
   await page.emulateMedia({colorScheme:'dark'});
-  await page.getByRole('link',{name:'设备',exact:true}).click();
-  await page.getByRole('link',{name:/Living room light/}).click();
-  await page.getByText('21.5 °C',{exact:true}).waitFor();
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
+  await nav('设备');
+  await search('通用');
+  await device(generic.title).getByRole('link').click();
+  await page.getByText('高级',{exact:true}).click();
+  const mode = propertyRow('测试模式');
+  await mode.locator('.value').getByText('否',{exact:true}).waitFor();
+  await page.getByLabel('测试模式',{exact:true}).selectOption({label:'是'});
+  await mode.getByRole('button',{name:'写入'}).click();
+  await mode.getByText('状态已刷新').waitFor();
+  assert.deepEqual(writes.shift(),[generic.id,'mode',true]);
+  await nav('设备');
+  await search('卧室');
+  await device(thermometer.title).getByRole('link').click();
+  await page.getByText('14.8 °C',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'写入',exact:true}).count(),0);
+  await nav('设备');
+  await search('');
+  await page.getByText('14.8 °C',{exact:true}).waitFor();
+  trackReads = true;
+  const reading = page.getByText('14.8 °C',{exact:true});
+  const oldReading = await reading.elementHandle();
+  const before = readCounts.get(thermometer.id);
+  await page.getByRole('button',{name:'刷新',exact:true}).click();
+  await page.waitForFunction(node => !node.isConnected, oldReading);
+  await reading.waitFor();
+  assert.ok(readCounts.get(thermometer.id) > before);
+  assert.equal(maxActive,4);
+  trackReads = false;
+  await page.getByRole('searchbox').focus();
+  await device(thermometer.title).getByText('100 %',{exact:true}).waitFor();
+  await device(door.title).getByText('检测到移动',{exact:true}).waitFor();
+  await device(light.title).locator('[aria-checked=true]').waitFor();
+  await screenshot('desktop-devices');
+  await search('客厅');
+  await device(light.title).getByRole('link').click();
+  await page.getByText('#1122AA',{exact:true}).waitFor();
+  await screenshot('desktop-light');
   await page.getByRole('button',{name:'退出',exact:true}).click();
   await page.getByLabel('管理令牌').waitFor();
   assert.deepEqual(failures,[]);
-  console.log('Browser acceptance passed: login, sync, search, detail, read/write, action, ownership, mobile and dark desktop.');
+  console.log('Browser acceptance passed: mobile and desktop, bounded card reads, list switch, measurements, RGB round trip, failure recovery, advanced actions, SSE and authentication.');
 } finally {
   await browser?.close();
   server.close();

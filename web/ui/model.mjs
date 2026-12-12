@@ -23,7 +23,7 @@ export function format(value, schema = {}) {
   if (value === null) return 'null';
   if (typeof value === 'boolean') return value ? '是' : '否';
   if (typeof value === 'object') return JSON.stringify(value);
-  const unit = { 'degree Celsius': '°C', celsius: '°C', percent: '%', percentage: '%' }[schema.unit] || schema.unit || '';
+  const unit = schema.unit === 'none' ? '' : { 'degree Celsius': '°C', celsius: '°C', percent: '%', percentage: '%', fahrenheit: '°F', kelvin: 'K', lux: 'lx' }[schema.unit] || schema.unit || '';
   return String(value) + (typeof value === 'number' && unit ? ' ' + unit : '');
 }
 export function supports(schema, op) {
@@ -67,4 +67,77 @@ export function supportsLive(schema, op) {
     const ops = form.op === undefined ? (op === 'subscribeevent' ? ['subscribeevent'] : []) : (Array.isArray(form.op) ? form.op : [form.op]);
     return ops.includes(op);
   });
+}
+
+const metricKinds = ['temperature', 'humidity', 'battery', 'contact', 'motion', 'occupancy', 'battery_low'];
+const controlKinds = ['on', 'brightness', 'color_temperature', 'color'];
+const miotKinds = {
+  on: 'on', brightness: 'brightness', 'color-temperature': 'color_temperature', color: 'color',
+  temperature: 'temperature', 'relative-humidity': 'humidity', 'battery-level': 'battery',
+  'door-state': 'contact', 'contact-state': 'contact', 'motion-state': 'motion',
+};
+const nativeKinds = {on: 'on', on_off: 'on', brightness: 'brightness', color_temperature: 'color_temperature',
+  color: 'color', temperature: 'temperature', humidity: 'humidity', battery: 'battery',
+  contact: 'contact', motion: 'motion', occupancy: 'occupancy', battery_low: 'battery_low'};
+const types = schema => [schema['@type']].flat();
+
+function propertyKind(thing, name, schema) {
+  const miot = types(schema).find(type => typeof type === 'string' && type.startsWith('urn:miot-spec-v2:property:'));
+  if (miot) return Object.hasOwn(miotKinds, miot.split(':')[3]) ? miotKinds[miot.split(':')[3]] : '';
+  if (thing.id.startsWith('urn:zigbee-go:') || types(thing).some(type => /^urn:wot-homekit:(light|switch|outlet|sensor)$/.test(type))) {
+    return Object.hasOwn(nativeKinds, name) ? nativeKinds[name] : '';
+  }
+  return '';
+}
+
+export function deviceProperties(thing) {
+  const light = types(thing).some(type => type === 'urn:wot-homekit:light' ||
+    /^urn:miot-spec-v2:device:light:0000A001(?::|$)/i.test(type));
+  return Object.entries(thing.properties || {}).map(([name, schema]) => {
+    const kind = propertyKind(thing, name, schema);
+    const readable = supports(schema, 'readproperty');
+    const writable = supports(schema, 'writeproperty');
+    const quick = light && kind === 'on' && schema.type === 'boolean' && !schema.enum && readable && writable;
+    const numeric = ['integer', 'number'].includes(schema.type);
+    const metric = metricKinds.includes(kind) && readable && (['temperature', 'humidity', 'battery'].includes(kind)
+      ? numeric && Boolean(schema.unit) : schema.type === 'boolean');
+    const rgb = kind === 'color' && schema.type === 'integer' && schema.unit === 'rgb' &&
+      schema.minimum === 0 && schema.maximum === 0xffffff && (schema.multipleOf ?? 1) === 1 && !schema.enum;
+    const step = schema.multipleOf ?? (schema.type === 'integer' ? 1 : undefined);
+    const range = ['brightness', 'color_temperature'].includes(kind) && numeric && schema.unit &&
+      !schema.enum && Number.isFinite(schema.minimum) && Number.isFinite(schema.maximum) &&
+      Number.isFinite(step) && step > 0 && schema.maximum > schema.minimum &&
+      Number.isInteger(schema.minimum / step) && (schema.maximum - schema.minimum) / step <= 10000
+      ? { min: schema.minimum, max: schema.maximum, step } : null;
+    const main = readable && (metric || (controlKinds.includes(kind) &&
+      (kind === 'on' ? schema.type === 'boolean' : kind === 'color' || numeric)));
+    const title = main ? labels[kind === 'on' ? 'on' : kind] : label(name, schema);
+    return { name, schema, kind, title, readable, writable, quick, metric, rgb, range, main };
+  }).sort((a, b) => {
+    const order = kind => [...controlKinds, ...metricKinds, ''].indexOf(kind);
+    return order(a.kind) - order(b.kind);
+  });
+}
+
+export function rgbHex(value) {
+  return Number.isInteger(value) && value >= 0 && value <= 0xffffff
+    ? '#' + value.toString(16).padStart(6, '0').toUpperCase() : undefined;
+}
+
+export function rgbNumber(hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) throw new Error('请选择有效颜色');
+  return Number.parseInt(hex.slice(1), 16);
+}
+
+export function propertyValue(property, value) {
+  if (value === undefined || value === null) return '—';
+  if (property.rgb) return rgbHex(value) ?? format(value, property.schema);
+  if (typeof value === 'boolean') {
+    const words = {
+      on: ['关闭', '开启'], contact: ['打开', '关闭'], motion: ['无人移动', '检测到移动'],
+      occupancy: ['无人', '有人'], battery_low: ['电量正常', '电量低'],
+    }[property.kind];
+    if (words) return words[Number(value)];
+  }
+  return format(value, property.schema);
 }

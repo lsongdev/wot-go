@@ -1,4 +1,4 @@
-import { label, sourceName, format, supports, filterThings, groups, supportsLive } from './model.mjs';
+import { label, sourceName, format, supports, filterThings, groups, supportsLive, deviceProperties, propertyValue, rgbHex, rgbNumber } from './model.mjs';
 import { readLive, delay } from './live.mjs';
 
 const $ = id => document.getElementById(id);
@@ -6,6 +6,47 @@ const sessionKey = 'wot-panel-token';
 const state = { token: '', session: 0, things: [], sources: null, gateways: [], route: null, query: '', filter: '', loading: false };
 let pageScope = new AbortController();
 let editedID;
+const readings = new Map();
+const readQueue = [];
+const pendingWrites = new Set();
+let activeReads = 0;
+
+function drainReads() {
+  while (activeReads < 4 && readQueue.length) {
+    const {run, signal, visible, resolve, reject} = readQueue.shift();
+    if (signal.aborted || !visible()) {
+      resolve(undefined);
+      continue;
+    }
+    activeReads++;
+    run().then(resolve, reject).finally(() => {
+      activeReads--;
+      drainReads();
+    });
+  }
+}
+
+function propertyURL(thing, property) {
+  return apiURL(thing.id) + '/properties/' + encodeURIComponent(property.name);
+}
+function readingKey(thing, property) {
+  return JSON.stringify([thing.id, state.sources?.[thing.id], property.name, property.schema]);
+}
+function storeReading(key, value) {
+  readings.delete(key);
+  if (readings.size >= 2000) readings.delete(readings.keys().next().value);
+  readings.set(key, {value, time: Date.now()});
+}
+function readProperty(thing, property, signal, visible = () => true) {
+  return new Promise((resolve, reject) => {
+    readQueue.push({signal, visible, resolve, reject, run: async () => {
+      const {data} = await request(propertyURL(thing, property), {signal});
+      if (!data || !Object.hasOwn(data, 'value')) throw new Error('设备未返回读数');
+      return data;
+    }});
+    drainReads();
+  });
+}
 const el = (tag, text = '', cls = '') => {
   const n = document.createElement(tag);
   n.textContent = text;
@@ -79,6 +120,7 @@ function showLogin(text = '') {
   ++state.session;
   pageScope.abort();
   state.token = '';
+  readings.clear();
   state.things = [];
   state.sources = null;
   state.gateways = [];
@@ -165,9 +207,6 @@ function header(title, subtitle, actions = [], back) {
   text.append(el('h1', title), el('p', subtitle, 'muted'));
   return box('page-header', text, box('toolbar', ...actions));
 }
-function stat(label, value, hint = '') {
-  return box('card stat', el('span', label, 'muted'), el('strong', String(value)), el('span', hint, 'muted'));
-}
 function route() {
   if ($('panel').hidden) return;
   pageScope.abort();
@@ -195,9 +234,10 @@ function route() {
   } else devicesPage(page);
 }
 function devicesPage(page) {
-  const bound = state.things.filter(d => state.sources?.[d.id]).length;
-  page.append(header('设备', '统一查看和控制已注册的 WoT 设备', [button('刷新', refresh)]),
-    box('stats', stat('已注册', state.things.length, 'Thing Descriptions'), stat('已绑定', state.sources === null ? '—' : bound, '已配置控制来源'), stat('来源', state.sources === null ? '—' : new Set(Object.values(state.sources)).size, '网关地址')));
+  page.append(header('设备', state.things.length + ' 台设备', [button('刷新', () => {
+    readings.clear();
+    refresh();
+  })]));
   const search = el('input');
   search.type = 'search';
   search.placeholder = '搜索名称、能力或来源';
@@ -205,7 +245,17 @@ function devicesPage(page) {
   search.value = state.query;
   const filters = box('segmented');
   const list = box('stack');
+  const signal = pageScope.signal;
+  let cards;
   function update() {
+    cards?.abort();
+    cards = new AbortController();
+    // A card loads only when it enters the viewport. Rebuilding the list cancels its reads.
+    const loads = new Map();
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) loads.get(entry.target)?.(entry.isIntersecting);
+    });
+    cards.signal.addEventListener('abort', () => observer.disconnect(), {once: true});
     list.replaceChildren();
     for (const b of filters.children) b.setAttribute('aria-pressed', String(b.dataset.value === state.filter));
     const visible = filterThings(state.things, state.sources, state.query, state.filter);
@@ -214,20 +264,22 @@ function devicesPage(page) {
       if (!state.things.length) list.append(box('toolbar', link('打开目录', '#/registry', 'button'), link('查看来源', '#/sources', 'button')));
       return;
     }
-    for (const [origin, devices] of groups(visible, state.sources)) {
+    const sources = [...groups(visible, state.sources)];
+    sources.sort(([a], [b]) => Number(Boolean(b)) - Number(Boolean(a)));
+    for (const [origin, devices] of sources) {
       const title = sourceName(origin, devices[0].id);
       const grid = box('device-grid');
-      for (const d of devices) {
-        const a = link('', detailURL(d.id), 'card device-card');
-        const properties = Object.entries(d.properties || {});
-        const capabilities = properties.slice(0, 4).map(([name,schema]) => label(name,schema));
-        const count = properties.length + Object.keys(d.actions || {}).length + Object.keys(d.events || {}).length;
-        a.append(box('device-head', box('stack compact', el('strong', d.title), el('span', title, 'muted')), el('span', '›', 'arrow')),
-          el('p', capabilities.join(' · ') || (count ? count + ' 项能力' : '设备描述'), 'capabilities'),
-          box('device-foot', badge(origin ? '已绑定' : state.sources === null ? '来源未知' : '未绑定', origin ? 'good' : ''), el('span', count + ' 项能力', 'muted')));
-        grid.append(a);
+      for (const thing of devices) {
+        const {card, observe} = deviceCard(thing, origin, cards.signal, signal);
+        grid.append(card);
+        if (observe) {
+          loads.set(card, observe);
+          observer.observe(card);
+        }
       }
-      list.append(box('group-head', el('h2', title), el('span', origin || '', 'muted')), grid);
+      const heading = box('group-head', el('h2', title));
+      if (origin && origin !== title) heading.append(el('span', origin, 'muted'));
+      list.append(heading, grid);
     }
   }
   for (const [value,text] of [['','全部'],['bound','已绑定'],['unbound','未绑定']]) {
@@ -235,9 +287,114 @@ function devicesPage(page) {
     b.dataset.value = value;
     filters.append(b);
   }
+  signal.addEventListener('abort', () => cards?.abort(), {once: true});
   search.addEventListener('input', () => { state.query = search.value; update(); });
   page.append(box('toolbar', search, filters), list);
   update();
+}
+function deviceCard(thing, origin, signal, pageSignal) {
+  const options = deviceProperties(thing);
+  const metrics = options.filter(p => p.metric).slice(0, 4);
+  const switches = options.filter(p => p.quick);
+  const quick = switches.length === 1 ? switches[0] : null;
+  const enabled = Boolean(origin && state.token);
+  const title = link(thing.title, detailURL(thing.id), 'device-link');
+  const head = box('device-head', title);
+  const content = box('device-metrics');
+  content.hidden = Boolean(quick && !metrics.length);
+  const feedback = el('p', '', 'muted');
+  feedback.setAttribute('role', 'status');
+  msg(feedback, '');
+  const binding = badge(!state.sources ? '来源未知' : origin ? '已绑定' : '未绑定');
+  const availability = el('span', origin && !enabled ? '仅查看描述' : '', 'muted');
+  const card = box('card device-card', head, content, feedback, box('device-foot', binding, availability));
+  let visible = false, busy = false, power, powerTime = 0;
+  const toggle = quick ? button('状态未知', changePower, 'toggle') : null;
+  const quickKey = quick && readingKey(thing, quick);
+
+  function showPower(value, time = 0) {
+    power = typeof value === 'boolean' ? value : undefined;
+    powerTime = time;
+    toggle.textContent = power === undefined ? '状态未知' : propertyValue(quick, power);
+    if (power === undefined) toggle.removeAttribute('aria-checked');
+    else toggle.setAttribute('aria-checked', String(power));
+    toggle.disabled = !enabled || busy || power === undefined || Date.now() - time >= 15000;
+  }
+
+  async function changePower() {
+    if (busy || !enabled || signal.aborted || power === undefined || pendingWrites.has(quickKey)) return;
+    if (Date.now() - powerTime >= 15000 || readings.get(quickKey)?.value !== power) {
+      showPower(undefined);
+      msg(feedback, '正在重新读取开关。请确认状态后再操作。');
+      await load(quick, showPower, true);
+      return;
+    }
+    busy = true;
+    pendingWrites.add(quickKey);
+    toggle.disabled = true;
+    msg(feedback, '正在写入…');
+    try {
+      await request(propertyURL(thing, quick), {method: 'PUT', body: !power, signal: pageSignal});
+      readings.delete(quickKey);
+      await load(quick, showPower, true);
+      if (!signal.aborted) msg(feedback, power === undefined ? '写入已提交，无法确认当前状态。' : '');
+    } catch (e) {
+      if (!signal.aborted) msg(feedback, '写入失败：' + e.message, true);
+    } finally {
+      busy = false;
+      pendingWrites.delete(quickKey);
+      showPower(power, powerTime);
+    }
+  }
+
+  async function load(property, show, force = false) {
+    const key = readingKey(thing, property);
+    const cached = readings.get(key);
+    if (!force && cached && Date.now() - cached.time < (property.quick ? 15000 : 60000)) {
+      show(cached.value, cached.time);
+      return;
+    }
+    try {
+      const data = await readProperty(thing, property, signal, () => visible || force);
+      if (!signal.aborted && data) {
+        storeReading(key, data.value);
+        show(data.value, Date.now());
+      }
+    } catch {
+      if (!signal.aborted) {
+        readings.delete(key);
+        show(undefined);
+      }
+    }
+  }
+
+  const jobs = [];
+  if (toggle) {
+    toggle.setAttribute('role', 'switch');
+    toggle.setAttribute('aria-label', thing.title + '开关');
+    showPower(undefined);
+    head.append(toggle);
+    jobs.push(() => load(quick, showPower));
+  }
+  if (metrics.length && enabled) {
+    for (const property of metrics) {
+      const value = el('strong', '—');
+      content.append(box('metric', el('span', property.title, 'muted'), value));
+      jobs.push(() => load(property, v => { value.textContent = propertyValue(property, v); }));
+    }
+  } else if (!toggle) {
+    content.append(el('p', enabled ? '暂无常用读数' : '暂无可读取的状态', 'muted'));
+  }
+  if (enabled) availability.textContent = jobs.length ? '在线状态未知' : '仅绑定';
+  let started = false;
+  return {card, observe: enabled && jobs.length ? intersecting => {
+    visible = intersecting;
+    if (!visible) { started = false; return; }
+    if (!started) {
+      started = true;
+      for (const job of jobs) job();
+    }
+  } : null};
 }
 const ownerOf = id => state.gateways.find(g => g.ids?.includes(id));
 function sourcesPage(page) {
@@ -347,152 +504,258 @@ function fieldFor(schema, name) {
 function section(title, content) {
   return box('stack', el('h2', title), content);
 }
+function adjustmentField(property, slider) {
+  const input = el('input');
+  input.type = slider ? 'range' : 'color';
+  input.setAttribute('aria-label', property.title);
+  if (slider) Object.assign(input, property.range);
+  return {
+    input,
+    read: () => slider ? input.valueAsNumber : rgbNumber(input.value),
+    set: value => { input.value = slider ? String(value) : rgbHex(value) ?? ''; },
+  };
+}
+function actionInput(schema, title) {
+  const entries = Object.entries(schema.properties || {});
+  if (schema.type === 'object' && entries.length && schema.additionalProperties === false) {
+    const required = new Set(schema.required || []);
+    const fields = entries.map(([name, spec]) => {
+      const text = label(name, spec);
+      const field = fieldFor(spec, text);
+      const include = el('input');
+      include.type = 'checkbox';
+      const optional = !required.has(name);
+      const row = el('label', '', 'stack compact');
+      row.append(el('span', text), field.input);
+      if (optional) field.input.disabled = true;
+      const option = el('label', '', 'toolbar muted');
+      option.append(include, '提供' + text);
+      include.addEventListener('change', () => { field.input.disabled = !include.checked; });
+      return {name, field, include, optional, node: optional ? box('stack compact', option, row) : row};
+    });
+    return {
+      node: box('stack', ...fields.map(f => f.node)),
+      inputs: fields.map(f => f.optional ? f.include : f.field.input),
+      read: () => Object.fromEntries(fields.filter(f => !f.optional || f.include.checked).map(f => [f.name, f.field.read()])),
+    };
+  }
+  const field = fieldFor(schema, title);
+  return {node: field.input, inputs: [field.input], read: field.read};
+}
 function detailPage(page, thing, signal) {
   const enabled = Boolean(state.token && state.sources?.[thing.id]);
   const source = state.sources?.[thing.id] || '';
-  const properties = Object.entries(thing.properties || {});
+  const properties = deviceProperties(thing);
   const actions = Object.entries(thing.actions || {});
   const events = Object.entries(thing.events || {});
-  const loaders = [];
+  const commonLoaders = [], advancedLoaders = [];
+  const onlyQuick = properties.filter(p => p.quick).length === 1;
+  const main = box('card list');
+  const fields = box('card list');
+  const advanced = el('details', '', 'card advanced');
+  const advancedBody = box('stack advanced-body');
+  advanced.append(el('summary', '高级'), advancedBody);
   const liveHandlers = new Map();
-  const liveStatus = el('span','等待连接','muted');
+  const liveStatus = el('span', '等待连接', 'muted');
   const log = box('list');
-  const logEmpty = el('p','暂无实时事件','muted');
+  const logEmpty = el('p', '暂无实时事件', 'muted');
   log.append(logEmpty);
-  let refreshing = false;
   async function loadAll() {
-    if (refreshing || signal.aborted) return;
-    refreshing = true;
-    let index = 0;
-    await Promise.all(Array.from({ length: Math.min(4,loaders.length) }, async () => {
-      while (index < loaders.length && !signal.aborted) await loaders[index++]();
-    }));
-    refreshing = false;
+    await Promise.all([...commonLoaders, ...(advanced.open ? advancedLoaders : [])].map(read => read()));
   }
-  page.append(header(thing.title, sourceName(source, thing.id) + ' · ' + (enabled ? '已绑定控制来源' : '仅查看描述'), [button('刷新状态', loadAll)], true));
-  if (!enabled) page.append(box('card muted', el('span', '尚未授权设备控制，当前仅显示 TD 中的能力。')));
-  const controls = box('card stack');
-  const states = box('card list');
-  const columns = box('detail-columns');
-  const left = box('stack'), right = box('stack');
-  for (const [name,schema] of properties) {
-    const title = label(name,schema);
-    const readable = supports(schema,'readproperty');
-    const writable = supports(schema,'writeproperty');
-    const row = box('list-row', box('stack compact grow', el('strong', title), el('span', name, 'mono muted')));
-    const value = el('strong','—','value');
-    const meta = el('span', readable ? (enabled ? '尚未读取' : '未绑定') : '不可读取','muted');
-    row.append(box('stack compact align-end',value,meta));
-    states.append(row);
-    let field, toggle, busy = false, revision = 0;
-    const observable = supportsLive(schema,'observeproperty');
-    const liveMeta = el('span',observable ? '待订阅' : '', 'muted');
-    row.lastChild.append(liveMeta);
-    const control = box('property-control stack compact');
-    const status = el('p','','muted');
-    const inputs = box('toolbar');
+  const refreshButton = button('刷新状态', loadAll);
+  refreshButton.disabled = !enabled;
+  page.append(header(thing.title, sourceName(source, thing.id) + ' · ' +
+    (source ? '已绑定 · 在线状态未知' : state.sources ? '未绑定' : '来源未知'), [refreshButton], true));
+  if (!enabled) page.append(box('card muted', el('span', '当前仅显示 TD 中的能力。')));
+  for (const property of properties) {
+    const {name, schema, title, readable, writable} = property;
+    if (!readable && !writable && !supportsLive(schema, 'observeproperty')) continue;
+    const row = box('property-row', box('stack compact', el('strong', title)));
+    if (property.quick && onlyQuick) row.classList.add('property-switch');
+    if (!property.main && name !== title) row.firstChild.append(el('span', name, 'mono muted'));
+    const value = el('strong', '—', 'value');
+    const meta = el('span', readable ? (enabled ? '尚未读取' : '仅定义') : '只写', 'muted');
+    const status = el('p', '', 'muted');
+    status.setAttribute('role', 'status');
+    const inputs = box('toolbar property-inputs');
+    row.firstChild.append(box('property-state', value, meta), status);
+    msg(status, '');
+    if (writable) row.append(inputs);
+    (property.main ? main : fields).append(row);
+
+    let field, toggle, save, preview;
+    let confirmed, valid = false, busy = false, reading = false, dirty = false, revision = 0;
+    const key = readingKey(thing, property);
+    const immediate = property.quick && onlyQuick;
+    const slider = property.range && property.main;
+    const picker = property.rgb && readable;
+    function syncControls() {
+      if (toggle) {
+        if (valid) toggle.setAttribute('aria-checked', String(confirmed));
+        else toggle.removeAttribute('aria-checked');
+        toggle.textContent = valid ? propertyValue(property, confirmed) : '状态未知';
+        toggle.disabled = !enabled || !valid || busy;
+      }
+      if (!field) return;
+      const needsValue = picker || slider;
+      const adjustable = picker ? rgbHex(confirmed) !== undefined : valid && typeof confirmed === 'number';
+      field.input.disabled = !enabled || busy || Boolean(needsValue && (!valid || !adjustable));
+      save.disabled = field.input.disabled || Boolean(needsValue && !dirty);
+    }
     function showValue(v, fromLive = false) {
       ++revision;
-      value.textContent = format(v,schema);
-      msg(meta, (fromLive ? '更新于 ' : '读取于 ') + new Date().toLocaleTimeString('zh-CN',{hour12:false}));
-      if (field && !field.input.matches(':focus') && !field.dirty) field.set(v);
-      if (toggle && typeof v === 'boolean') {
-        toggle.setAttribute('aria-checked',String(v));
-        toggle.textContent = v ? '开启' : '关闭';
-        toggle.disabled = !enabled || busy;
+      confirmed = v;
+      valid = v !== null && v !== undefined && (!immediate || typeof v === 'boolean');
+      storeReading(key, v);
+      value.textContent = propertyValue(property, v);
+      msg(meta, fromLive ? '实时更新' : '');
+      if (field && !dirty) {
+        field.set(v);
+        if (preview) preview.textContent = '';
       }
+      syncControls();
     }
-    const endpoint = apiURL(thing.id) + '/properties/' + encodeURIComponent(name);
     async function read(force = false) {
-      if ((!force && busy) || signal.aborted || !enabled || !readable) return;
+      if ((!force && (busy || reading)) || signal.aborted || !enabled || !readable) return;
       const started = revision;
-      msg(meta,'读取中…');
+      reading = true;
+      msg(meta, '读取中…');
       try {
-        const { data } = await request(endpoint,{signal});
-        if (!signal.aborted && started === revision) showValue(data.value);
+        const data = await readProperty(thing, property, signal);
+        if (data && started === revision) showValue(data.value);
       } catch (e) {
-        if (!signal.aborted && started === revision) { msg(meta,'读取失败：' + e.message,true); if (toggle) { toggle.removeAttribute('aria-checked'); toggle.textContent = '状态未知'; toggle.disabled = true; } }
+        if (!signal.aborted && started === revision) {
+          readings.delete(key);
+          valid = false;
+          msg(meta, (confirmed === undefined ? '读取失败：' : '上次读数 · 刷新失败：') + e.message, true);
+          syncControls();
+        }
+      } finally {
+        reading = false;
       }
     }
     async function write(getValue) {
-      if (busy || !enabled || signal.aborted) return;
+      if (busy || !enabled || signal.aborted || pendingWrites.has(key) || (toggle && !valid)) return;
       let payload;
-      try { payload = getValue(); } catch(e) { msg(status,e.message,true); return; }
+      try { payload = getValue(); } catch (e) { msg(status, e.message, true); return; }
       busy = true;
-      for (const input of inputs.querySelectorAll('button,input,select,textarea')) input.disabled = true;
-      msg(status,'正在写入…');
+      pendingWrites.add(key);
+      ++revision;
+      syncControls();
+      msg(status, '正在写入…');
       try {
-        await request(endpoint,{method:'PUT',body:payload,signal});
+        await request(propertyURL(thing, property), {method: 'PUT', body: payload, signal});
+        if (signal.aborted) return;
+        dirty = false;
+        readings.delete(key);
+        if (readable) await read(true);
+        msg(status, readable && !valid ? '写入已提交，无法确认当前状态。' : readable ? '状态已刷新' : '写入请求成功');
+      } catch (e) {
         if (!signal.aborted) {
-          msg(status,'写入请求成功');
-          if (field) field.dirty = false;
-          if (readable) await read(true);
+          msg(status, '写入失败：' + e.message, true);
+          if (field && confirmed !== undefined) {
+            dirty = false;
+            field.set(confirmed);
+          }
         }
-      } catch (e) { if (!signal.aborted) msg(status,e.message,true); }
-      finally {
+      } finally {
         busy = false;
-        for (const input of inputs.querySelectorAll('button,input,select,textarea')) input.disabled = !enabled;
-        if (toggle && !['true','false'].includes(toggle.getAttribute('aria-checked'))) toggle.disabled = true;
+        pendingWrites.delete(key);
+        if (preview && !dirty) preview.textContent = '';
+        syncControls();
       }
     }
-    if (writable) {
-      control.append(box('group-head',el('strong',title),schema.unit ? el('span',schema.unit,'muted') : el('span','')));
-      if (schema.type === 'boolean' && readable && !schema.enum) {
-        toggle = button('等待读取',()=>write(()=>toggle.getAttribute('aria-checked') !== 'true'),'toggle');
-        toggle.setAttribute('role','switch');
-        toggle.setAttribute('aria-label',title);
-        toggle.disabled = true;
-        inputs.append(toggle);
+    if (immediate) {
+      toggle = button('状态未知', () => write(() => !confirmed), 'toggle');
+      toggle.setAttribute('role', 'switch');
+      toggle.setAttribute('aria-label', title);
+      inputs.append(toggle);
+    } else if (writable) {
+      if (picker || slider) {
+        field = adjustmentField(property, slider);
+        preview = el('output', '', 'muted');
       } else {
-        field = fieldFor(schema,title);
-        field.input.addEventListener('input',()=>{field.dirty=true;});
-        const save = button('写入',()=>write(()=>field.read()),'primary');
-        field.input.disabled = save.disabled = !enabled;
-        inputs.append(field.input,save);
+        field = fieldFor(schema, title);
       }
-      control.append(inputs,status);
-      controls.append(control);
+      save = button(picker || slider ? '应用' : '写入', () => write(field.read), 'primary');
+      field.input.addEventListener('input', () => {
+        dirty = true;
+        if (preview) preview.textContent = propertyValue(property, field.read());
+        syncControls();
+      });
+      inputs.append(field.input);
+      if (preview) inputs.append(preview);
+      inputs.append(save);
     }
-    if (readable && enabled) loaders.push(read);
-    if (observable && enabled) {
-      liveHandlers.set('properties:'+name, m => {
-        if (m.status === 'value') { showValue(m.value,true); msg(liveMeta,'实时'); }
-        else if (m.status === 'connected') { msg(liveMeta,'实时'); if (readable) read(); }
-        else { msg(liveMeta,'订阅中断',true); }
+    syncControls();
+    if (readable && enabled) {
+      (property.main ? commonLoaders : advancedLoaders).push(read);
+      const cached = readings.get(key);
+      if (cached) {
+        value.textContent = propertyValue(property, cached.value);
+        msg(meta, '上次读数');
+      }
+    }
+    if (enabled && supportsLive(schema, 'observeproperty')) {
+      liveHandlers.set('properties:' + name, m => {
+        if (m.status === 'value') showValue(m.value, true);
+        else if (m.status === 'connected' && (property.main || advanced.open)) read();
+        else if (m.status === 'disconnected' && toggle) {
+          valid = false;
+          msg(meta, '实时连接中断', true);
+          syncControls();
+        }
       });
     }
   }
-  if (controls.childElementCount) left.append(section('控制',controls));
-  if (properties.length) left.append(section('状态',states));
+  if (main.childElementCount) page.append(section('常用状态和控制', main));
+  else page.append(empty('没有可直接显示的常用状态，展开高级可查看设备能力。'));
+  if (fields.childElementCount) advancedBody.append(section('其他属性', fields));
+  let loadedAdvanced = false;
+  advanced.addEventListener('toggle', () => {
+    if (advanced.open && !loadedAdvanced) {
+      loadedAdvanced = true;
+      for (const read of advancedLoaders) read();
+    }
+  });
   if (actions.length) {
     const card = box('card stack');
     for (const [name,schema] of actions) {
-      const row = box('property-control stack compact',el('strong',label(name,schema)));
-      if (schema.description) row.append(el('p',schema.description,'muted'));
-      const field = schema.input ? fieldFor(schema.input,label(name,schema)) : null;
+      const row = el('details', '', 'property-control');
+      const body = box('stack compact action-body');
+      row.append(el('summary', label(name,schema)), body);
+      if (schema.description) body.append(el('p',schema.description,'muted'));
+      const field = schema.input ? actionInput(schema.input, label(name, schema)) : null;
       const output = el('p','','muted');
       const allowed = enabled && supports(schema,'invokeaction') && schema.synchronous !== false;
       const run = button('执行',async()=>{
+        let payload;
+        try { payload = field ? field.read() : null; } catch (e) { msg(output, e.message, true); return; }
+        if (!confirm('在「' + thing.title + '」上执行「' + label(name, schema) + '」？')) return;
         run.disabled = true;
         msg(output,'执行中…');
         try {
-          const {data} = await request(apiURL(thing.id)+'/actions/'+encodeURIComponent(name),{method:'POST',body:field ? field.read() : null,signal});
+          const {data} = await request(apiURL(thing.id)+'/actions/'+encodeURIComponent(name),{method:'POST',body:payload,signal});
           if (!signal.aborted) msg(output,data?.value == null ? '执行成功' : format(data.value,schema.output));
         } catch(e) { if (!signal.aborted) msg(output,e.message,true); }
         finally { run.disabled = !allowed; }
       },'primary');
       run.disabled = !allowed;
-      if(field) field.input.disabled = !allowed;
-      row.append(box('toolbar',...(field ? [field.input,run] : [run])),output);
+      if (field) {
+        if (!allowed) for (const input of field.inputs) input.disabled = true;
+        body.append(field.node);
+      }
+      body.append(box('toolbar', run), output);
       card.append(row);
     }
-    left.append(section('动作',card));
+    advancedBody.append(section('动作',card));
   }
   const info = box('card list');
   for (const [key,val] of [['Thing ID',thing.id],['来源',source || '未绑定'],['类型',Array.isArray(thing['@type']) ? thing['@type'].join(', ') : thing['@type'] || '—'],['描述',thing.description || '—']]) {
     info.append(box('list-row',el('span',key,'muted'),el('span',val || '—','wrap')));
   }
-  right.append(section('设备信息',info));
+  advancedBody.append(section('设备信息',info));
   if (events.length) {
     const card = box('card list');
     for (const [name,schema] of events) {
@@ -511,19 +774,17 @@ function detailPage(page, thing, signal) {
     }
     card.append(el('p','仅记录本次打开页面期间收到的事件，断线期间不补发。','muted'));
     card.append(box('group-head',el('h3','实时记录'),button('清空',()=>{log.replaceChildren(logEmpty);},'quiet')),log);
-    right.append(section('事件',card));
+    advancedBody.append(section('事件',card));
   }
   const raw = el('details','','card');
   raw.append(el('summary','Thing Description'),el('pre',JSON.stringify(thing,null,2)));
   if (state.token && !ownerOf(thing.id)) raw.append(button('在目录中编辑',()=>edit(thing)));
   else if (ownerOf(thing.id)) raw.append(link('在来源页同步描述','#/sources'));
-  right.append(raw);
-  if (!left.childElementCount) left.append(empty('此设备没有可操作的属性或动作。'));
-  columns.append(left,right);
-  page.append(columns);
+  advancedBody.append(raw);
+  page.append(advanced);
   loadAll();
   if (liveHandlers.size) {
-    page.insertBefore(box('toolbar',el('strong','实时订阅'),liveStatus),columns);
+    advancedBody.prepend(box('toolbar',el('strong','实时订阅'),liveStatus));
     const token = state.token;
     (async()=>{
       let retry = 1000;
@@ -561,7 +822,7 @@ $('login-form').addEventListener('submit',e=>{e.preventDefault();login($('token'
 $('logout').addEventListener('click',()=>showLogin());
 $('retry').addEventListener('click',()=>login(storedToken()));
 $('cancel-edit').addEventListener('click',()=>$('registry-dialog').close());
-window.addEventListener('hashchange',route);
+window.addEventListener('hashchange', () => { notice(''); route(); });
 $('registry-form').addEventListener('submit',async e=>{
   e.preventDefault();
   const save = e.submitter;

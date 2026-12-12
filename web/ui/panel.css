@@ -44,14 +44,11 @@ main.container { padding-block:1.4rem 3rem; }
 .toolbar input[type=search] { max-width:32rem; }
 .end { justify-content:flex-end; }
 .grow { flex:1; }
-.align-end { align-items:flex-end; text-align:right; }
 .muted { font-size:.86rem; color:var(--muted); overflow-wrap:anywhere; }
+.muted.error { color:var(--danger); }
 .mono { font-family:ui-monospace,monospace; overflow-wrap:anywhere; }
 .wrap { overflow-wrap:anywhere; text-align:right; max-width:72%; }
 .card { border:1px solid var(--line); border-radius:10px; background:var(--surface); padding:1rem; min-width:0; }
-.stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.75rem; }
-.stat { display:flex; flex-direction:column; gap:.15rem; }
-.stat strong { font-size:1.65rem; line-height:1.3; font-variant-numeric:tabular-nums; }
 .segmented { display:flex; }
 .segmented button { border-radius:0; margin-left:-1px; }
 .segmented button:first-child { border-radius:7px 0 0 7px; margin-left:0; }
@@ -61,13 +58,10 @@ main.container { padding-block:1.4rem 3rem; }
 .device-card { color:var(--text); display:flex; flex-direction:column; gap:.7rem; text-decoration:none; }
 .device-card:hover { border-color:var(--accent); text-decoration:none; }
 .device-card strong { overflow-wrap:anywhere; }
-.arrow { font-size:1.5rem; color:var(--muted); }
-.capabilities { color:var(--muted); font-size:.9rem; min-height:1.35rem; }
-.device-foot { border-top:1px solid var(--line); padding-top:.6rem; }
+.device-foot { margin-top:auto; border-top:1px solid var(--line); padding-top:.6rem; }
 .badge { display:inline-flex; align-items:center; padding:.13rem .5rem; border-radius:5px; background:var(--bg); color:var(--muted); font-size:.8rem; white-space:nowrap; }
 .badge.good { color:var(--good); }
 .empty { padding:2rem 1rem; text-align:center; color:var(--muted); border:1px dashed var(--line); border-radius:10px; }
-.detail-columns { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:1rem; align-items:start; }
 .back { width:fit-content; font-size:.86rem; }
 .list { display:flex; flex-direction:column; gap:0; }
 .list-row { padding:.65rem 0; border-bottom:1px solid var(--line); }
@@ -90,11 +84,33 @@ dialog textarea { width:100%; font-family:ui-monospace,monospace; }
   .nav { gap:.4rem 1rem; flex-wrap:wrap; padding-top:.55rem; }
   .nav nav { order:3; width:100%; flex:auto; min-height:2.5rem; }
   .nav #logout { margin-left:auto; }
-  .detail-columns { grid-template-columns:1fr; }
-  .stats { gap:.45rem; }
-  .stat { padding:.65rem; }
-  .stat .muted:last-child { font-size:.74rem; }
   .device-grid { grid-template-columns:1fr; }
   .list-row { flex-wrap:wrap; }
   .group-head { flex-wrap:wrap; }
+}
+
+.device-head { align-items:flex-start; }
+.device-link { color:var(--text); font-size:1.08rem; font-weight:700; min-width:0; }
+.device-head .toggle { flex-shrink:0; }
+.device-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.45rem; flex:1; }
+.device-metrics > p { grid-column:1 / -1; align-self:center; }
+.metric { display:flex; flex-direction:column; gap:.1rem; background:var(--bg); border-radius:7px; padding:.45rem .58rem; overflow-wrap:anywhere; }
+.metric strong { font-size:1.05rem; font-variant-numeric:tabular-nums; }
+.property-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); align-items:center; gap:.75rem; padding:.8rem 0; overflow-wrap:anywhere; }
+.property-row + .property-row { border-top:1px solid var(--line); }
+.property-row:first-child { padding-top:0; }
+.property-row:last-child { padding-bottom:0; }
+.property-state { display:flex; align-items:baseline; flex-wrap:wrap; gap:.2rem .65rem; }
+.property-inputs { justify-content:flex-end; }
+.property-inputs :is(input,textarea,select) { max-width:100%; }
+.property-inputs input[type=color] { min-width:3rem; max-width:3.75rem; height:2.55rem; flex:none; padding:.25rem; }
+.property-inputs input[type=range] { min-width:5rem; max-width:18rem; height:2.5rem; padding:0; accent-color:var(--accent); }
+.property-inputs output { min-width:0; }
+.advanced-body,.action-body { margin-top:.8rem; }
+.action-body input[type=checkbox] { flex:none; min-width:0; }
+.action-body textarea { width:100%; }
+@media (max-width:680px) {
+  .property-row { grid-template-columns:minmax(0,1fr); gap:.45rem; }
+  .property-inputs { justify-content:flex-start; }
+  .property-switch { grid-template-columns:minmax(0,1fr) auto; }
 }
