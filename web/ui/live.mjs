@@ -1,3 +1,5 @@
+import { delay as wait } from 'https://lsong.org/scripts/async/delay.js';
+
 // Same-origin bearer-authenticated SSE. Fetch is used because EventSource
 // cannot attach the management Authorization header. No credentials in URLs.
 export async function readLive(path, token, signal, onMessage) {
@@ -38,11 +40,9 @@ export async function readLive(path, token, signal, onMessage) {
     reader.releaseLock();
   }
 }
-export function delay(ms, signal) {
-  return new Promise(resolve=>{
-    if (signal.aborted) { resolve(); return; }
-    const finish = () => {clearTimeout(timer); signal.removeEventListener('abort',finish); resolve();};
-    const timer = setTimeout(finish,ms);
-    signal.addEventListener('abort',finish,{once:true});
-  });
+// Keep the panel's (ms, signal) shape and resolve on abort; the retry loops
+// re-check signal.aborted after the wait, so cancellation simply ends them.
+export async function delay(ms, signal) {
+  try { await wait(ms, { signal }); }
+  catch (error) { if (!signal.aborted) throw error; }
 }

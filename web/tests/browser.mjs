@@ -80,7 +80,7 @@ const server = createServer(async (req, res) => {
     if (path === '/things') return json(res,synced ? devices : []);
     const managed = devices.filter(d => d !== unknown && !fillers.includes(d));
     if (path === '/api/sources') return json(res,synced ? Object.fromEntries(managed.map(d => [d.id,buttons.includes(d) ? 'https://buttons.test' : d === distant ? 'https://distant.test' : origin])) : {});
-    if (path === '/api/gateways') return json(res,[{name:'fixture',url:origin+'/things',count:synced ? managed.length : 0,ids:synced ? managed.map(d=>d.id) : []}]);
+    if (path === '/api/gateways') return json(res,[{name:'fixture',url:origin+'/things',count:synced ? managed.length : 0,ids:synced ? managed.map(d=>d.id) : [],last_sync:synced ? new Date().toISOString() : undefined}]);
     if (path === '/api/gateways/fixture/sync' && req.method === 'POST') {
       synced = true;
       return json(res,{imported:devices.length,removed:0,skipped:0});
@@ -125,12 +125,12 @@ const server = createServer(async (req, res) => {
     return json(res,{error:'Not found'},404);
   }
   const files = new Set([
-    'index.html','panel.js','panel.css','login.css','model.mjs','live.mjs',
+    'index.html','index.js','index.css','model.mjs','live.mjs','components.mjs',
   ]);
   const asset = path === '/' ? 'index.html' : path.slice(1);
   if (!files.has(asset)) {res.writeHead(404);return res.end();}
   const type = asset.endsWith('.html')?'text/html':asset.endsWith('.css')?'text/css':'text/javascript';
-  res.writeHead(200,{'Content-Type':type,'Content-Security-Policy':"default-src 'self'; style-src 'self' https://lsong.org; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});
+  res.writeHead(200,{'Content-Type':type,'Content-Security-Policy':"default-src 'self'; script-src 'self' https://lsong.org/scripts/; style-src 'self' https://lsong.org/stylesheets/; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});
   res.end(await readFile(join(ui,asset)));
 });
 await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
@@ -148,7 +148,7 @@ try {
   };
   const device = title => page.locator('.device-card').filter({has:page.getByRole('link',{name:title,exact:true})});
   const propertyRow = title => page.locator('.property-row').filter({has:page.getByText(title,{exact:true})});
-  const search = text => page.getByRole('searchbox').fill(text);
+  const search = text => page.getByRole('searchbox',{name:'搜索设备',exact:true}).fill(text);
   const nav = name => page.getByRole('navigation',{name:'主导航'}).getByRole('link',{name,exact:true}).click();
   await page.goto('http://127.0.0.1:'+server.address().port);
   await page.getByLabel('管理令牌').fill('fixture');
@@ -185,8 +185,10 @@ try {
   await page.getByLabel('管理令牌').fill('fixture');
   await page.getByRole('button',{name:'登录',exact:true}).click();
   await nav('来源');
+  await page.getByText('尚未同步',{exact:true}).waitFor();
   await page.getByRole('button',{name:'同步设备'}).click();
   await page.getByText('同步完成：'+devices.length+' 个设备，移除 0 个').waitFor();
+  await page.getByText('同步成功',{exact:true}).waitFor();
   await nav('设备');
   const sourceFilter = page.getByRole('radiogroup',{name:'设备来源'});
   await sourceFilter.getByRole('radio',{name:'未配置来源'}).check();
@@ -344,7 +346,8 @@ try {
   await page.locator('pre').filter({hasText:'"after_finish"'}).waitFor();
   await screenshot('mobile-advanced');
   await nav('目录');
-  await page.getByText('fixture · 自动同步',{exact:true}).first().waitFor();
+  await page.getByText('自动同步',{exact:true}).first().waitFor();
+  assert.ok(await page.getByText('fixture',{exact:true}).count() > 0,'registry shows the source provenance');
   for (let i=0;i<100 && streams.size;i++) await new Promise(resolve=>setTimeout(resolve,20));
   assert.equal(streams.size,0,'leaving detail closes live streams');
   assert.equal(await page.getByRole('button',{name:'删除',exact:true}).count(),devices.length-11);

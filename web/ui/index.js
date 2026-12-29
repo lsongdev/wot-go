@@ -1,7 +1,10 @@
 import { label, sourceName, format, supports, filterThings, groups, supportsLive, deviceProperties, propertyValue, rgbHex, rgbNumber, isZigbeeButton, buttonActionText } from './model.mjs';
 import { readLive, delay } from './live.mjs';
 
-const $ = id => document.getElementById(id);
+import { byID as $, $$, el, box, button, link, badge, empty, msg, pageHeader as header } from './components.mjs';
+
+// The shared stylesheet follows prefers-color-scheme on its own, so the panel
+// sets no data-theme and inherits the system light/dark palette.
 const sessionKey = 'wot-panel-token';
 const state = { token: '', session: 0, things: [], sources: null, gateways: [], route: null, query: '', filter: '', loading: false };
 let pageScope = new AbortController();
@@ -48,23 +51,6 @@ function readProperty(thing, property, signal, visible = () => true) {
     drainReads();
   });
 }
-const el = (tag, text = '', cls = '') => {
-  const n = document.createElement(tag);
-  n.textContent = text;
-  if (cls) n.className = cls;
-  return n;
-};
-const box = (cls, ...children) => {
-  const n = el('div', '', cls);
-  n.append(...children);
-  return n;
-};
-const button = (text, run, cls = '') => {
-  const b = el('button', text, cls);
-  b.type = 'button';
-  b.addEventListener('click', run);
-  return b;
-};
 function powerSwitch(label, run) {
   const input = el('input');
   input.type = 'checkbox';
@@ -92,18 +78,6 @@ function powerSwitch(label, run) {
     },
   };
 }
-const link = (text, href, cls = '') => {
-  const a = el('a', text, cls);
-  a.href = href;
-  return a;
-};
-const badge = (text, cls = '') => el('span', text, 'badge ' + cls);
-const empty = text => el('div', text, 'empty');
-const msg = (n, text, error = false) => {
-  n.textContent = text;
-  n.hidden = !text;
-  n.classList.toggle('error', error);
-};
 const notice = (text, error = false) => msg($('notice'), text, error);
 let feedbackTimer;
 function deviceFeedback(text, danger = false) {
@@ -246,12 +220,6 @@ async function refresh(silent = false) {
     if (session === state.session) state.loading = false;
   }
 }
-function header(title, subtitle, actions = [], back) {
-  const text = box('stack compact');
-  if (back) text.append(link('‹ 设备', '#/', 'back'));
-  text.append(el('h1', title), el('p', subtitle, 'muted'));
-  return box('page-header', text, box('toolbar', ...actions));
-}
 function route() {
   if ($('panel').hidden) return;
   pageScope.abort();
@@ -264,7 +232,7 @@ function route() {
     try { id = decodeURIComponent(raw.split('/').slice(2).join('/')); } catch { /* invalid route */ }
   }
   state.route = { section, id };
-  for (const a of document.querySelectorAll('[data-nav]')) {
+  for (const a of $$('[data-nav]')) {
     a.classList.toggle('active', a.dataset.nav === section);
     if (a.dataset.nav === section) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -284,7 +252,7 @@ function devicesPage(page) {
     readings.clear();
     refresh();
   })]));
-  const search = el('input');
+  const search = el('input', '', 'input');
   search.type = 'search';
   search.placeholder = '搜索名称、能力或来源';
   search.setAttribute('aria-label', '搜索设备');
@@ -320,7 +288,7 @@ function devicesPage(page) {
     sources.sort(([a], [b]) => Number(Boolean(b)) - Number(Boolean(a)));
     for (const [origin, devices] of sources) {
       const title = sourceName(origin, devices[0].id);
-      const grid = box('device-grid');
+      const grid = box('grid device-grid');
       for (const thing of devices) {
         const {card, observe, watchButton} = deviceCard(thing, origin, cards.signal, signal);
         grid.append(card);
@@ -329,7 +297,7 @@ function devicesPage(page) {
           observer.observe(card);
         }
       }
-      list.append(el('h2', title), grid);
+      list.append(box('device-group stack', box('group-head', el('h2', title), badge(devices.length + ' 台')), grid));
     }
   }
   for (const [value,text] of [['','全部'],['bound','有来源'],['unbound','未配置来源']]) {
@@ -347,7 +315,7 @@ function devicesPage(page) {
   }
   signal.addEventListener('abort', () => cards?.abort(), {once: true});
   search.addEventListener('input', () => { state.query = search.value; update(); });
-  page.append(box('toolbar', search, filters), list);
+  page.append(box('toolbar device-filters', search, filters), list);
   update();
 }
 function visibleButtonStreams(signal) {
@@ -424,11 +392,12 @@ function deviceCard(thing, origin, signal, pageSignal) {
   const quick = powerProperty?.quick ? powerProperty : null;
   const metrics = options.filter(p => p.metric || (p === powerProperty && !quick)).slice(0, 4);
   const enabled = Boolean(origin && state.token);
-  const title = link(thing.title, detailURL(thing.id), 'device-link');
+  const title = el('h3');
+  title.append(link(thing.title, detailURL(thing.id), 'device-link'));
   const head = box('device-head', title);
   const content = box('device-metrics');
   content.hidden = !enabled || !metrics.length;
-  const card = box('card device-card', head, content);
+  const card = box('card device-card stack', head, content);
   let watchButton;
   if (enabled && isZigbeeButton(thing)) {
     const key = buttonPressKey(thing, origin);
@@ -504,8 +473,8 @@ function deviceCard(thing, origin, signal, pageSignal) {
   }
   if (metrics.length && enabled) {
     for (const property of metrics) {
-      const value = el('strong', '—');
-      content.append(box('metric', el('span', property.title, 'muted'), value));
+      const value = el('strong', '—', 'text-numeric');
+      content.append(box('metric flex-column', el('span', property.title, 'muted'), value));
       jobs.push(() => load(property, v => { value.textContent = propertyValue(property, v); }));
     }
   }
@@ -520,62 +489,125 @@ function deviceCard(thing, origin, signal, pageSignal) {
   } : null};
 }
 const ownerOf = id => state.gateways.find(g => g.ids?.includes(id));
+function relSync(ts) {
+  if (!ts) return '从未同步';
+  const diff = Date.now() - new Date(ts).getTime();
+  if (!Number.isFinite(diff) || diff < 0) return new Date(ts).toLocaleString('zh-CN');
+  const min = Math.round(diff / 60000);
+  if (min < 1) return '刚刚同步';
+  if (min < 60) return min + ' 分钟前';
+  const hr = Math.round(min / 60);
+  if (hr < 24) return hr + ' 小时前';
+  return Math.round(hr / 24) + ' 天前';
+}
+function statBox(value, caption) {
+  return box('metric flex-column', el('strong', String(value), 'text-numeric'), el('span', caption, 'muted'));
+}
+// A source is a trust anchor the operator configured in panel.json: a gateway we
+// can sync on demand, or a standalone control address. This page reports the
+// health of those inputs — how many devices each provides and when it last
+// synced. The devices themselves, with their descriptions, live in the directory.
 function sourcesPage(page) {
-  page.append(header('来源', '设备控制使用管理员配置的受信任网关', [button('刷新', refresh)]));
+  page.append(header('来源', '设备从这些受信任的接入点同步而来', [button('刷新', refresh)]));
   if (state.sources === null) { page.append(empty('无法读取来源配置，请刷新。')); return; }
+  const grid = box('source-grid');
   for (const gateway of state.gateways) {
-    const sync = button('同步设备',async()=>{
+    const sync = button('同步设备', async () => {
       sync.disabled = true;
       notice('正在同步 ' + gateway.name + '…');
       try {
-        const {data} = await request('/api/gateways/'+encodeURIComponent(gateway.name)+'/sync',{method:'POST'});
+        const {data} = await request('/api/gateways/' + encodeURIComponent(gateway.name) + '/sync', {method: 'POST'});
         await refresh();
         notice('同步完成：' + data.imported + ' 个设备，移除 ' + data.removed + ' 个' + (data.skipped ? '，跳过 ' + data.skipped + ' 个不可用设备' : ''));
-      } catch(e) { notice(e.message,true); }
+      } catch (e) { notice(e.message, true); }
       finally { sync.disabled = false; }
-    },'primary');
+    }, 'primary');
     sync.disabled = !state.token;
-    const card = box('card stack',box('group-head',box('stack compact',el('h2',gateway.name),el('p',gateway.url,'mono muted')),sync),badge(gateway.count + ' 个已同步设备'));
-    if (gateway.last_sync) card.append(el('p','最近同步：' + new Date(gateway.last_sync).toLocaleString('zh-CN'),'muted'));
-    if (gateway.error) card.append(el('p','同步失败：' + gateway.error,'error'));
-    else if (gateway.skipped) card.append(el('p','部分设备暂不可描述：' + gateway.skipped,'muted'));
-    for (const id of gateway.ids || []) {
-      const d = state.things.find(t => t.id === id);
-      if (d) card.append(box('list-row',link(d.title,detailURL(id)),el('span',Object.keys(d.properties || {}).length+' 项属性','muted')));
-    }
-    page.append(card);
+    const [status, variant] = gateway.error ? ['同步失败', 'danger']
+      : !gateway.last_sync ? ['尚未同步', '']
+      : gateway.skipped ? ['部分同步', ''] : ['同步成功', 'success'];
+    const card = box('card source-card stack compact',
+      box('group-head',
+        box('stack compact', el('h2', gateway.name), el('p', gateway.url, 'mono muted')),
+        badge(status, variant)));
+    card.append(box('source-stats',
+      statBox(gateway.count ?? (gateway.ids?.length || 0), '已同步设备'),
+      statBox(relSync(gateway.last_sync), '最近同步')));
+    if (gateway.error) card.append(el('p', '错误：' + gateway.error, 'error'));
+    else if (gateway.skipped) card.append(el('p', '有 ' + gateway.skipped + ' 个设备暂不可描述，已跳过', 'muted'));
+    card.append(box('toolbar', sync, link('在目录中查看', '#/registry', 'button')));
+    grid.append(card);
   }
-  const entries = Object.entries(state.sources).filter(([id])=>!ownerOf(id));
+  const entries = Object.entries(state.sources).filter(([id]) => !ownerOf(id));
   const origins = new Map();
-  for (const [id,origin] of entries) {
+  for (const [id, origin] of entries) {
     if (!origins.has(origin)) origins.set(origin, []);
     origins.get(origin).push(id);
   }
-  if (!entries.length && !state.gateways.length) page.append(empty('尚未配置来源。请在服务端 panel.json 中配置受信任的设备地址、证书与凭据。'));
-  for (const [origin,ids] of origins) {
-    const card = box('card stack', box('group-head', el('h2', sourceName(origin, ids[0])), badge(ids.length + ' 个绑定')), el('p', origin, 'mono muted'));
-    for (const id of ids) {
-      const d = state.things.find(t => t.id === id);
-      card.append(box('list-row', d ? link(d.title, detailURL(id)) : el('span', id, 'mono'), badge(d ? '已注册' : '待注册', d ? 'good' : '')));
-    }
-    page.append(card);
+  for (const [origin, ids] of origins) {
+    const registered = ids.filter(id => state.things.some(t => t.id === id)).length;
+    const card = box('card source-card stack compact',
+      box('group-head',
+        box('stack compact', el('h2', sourceName(origin, ids[0])), el('p', origin, 'mono muted')),
+        badge('独立地址')));
+    card.append(box('source-stats', statBox(ids.length, '绑定地址'), statBox(registered + ' / ' + ids.length, '已登记')));
+    grid.append(card);
   }
-  page.append(box('card stack compact', el('h2', '来源与目录'), el('p', '已绑定只表示控制地址已获授权，不表示设备在线。来源配置由服务端管理。已配置网关可以直接同步设备，单独导入 TD 则在目录页完成。', 'muted')));
+  if (state.gateways.length || origins.size) page.append(grid);
+  else page.append(empty('尚未配置来源。请在服务端 panel.json 中配置受信任的设备地址、证书与凭据。'));
+  page.append(box('card stack compact', el('h2', '关于来源'),
+    el('p', '来源由服务端 panel.json 管理。网关可直接同步设备；独立地址只表示控制通道已获授权，不代表设备在线。单独导入的 Thing Description 在目录页维护。', 'muted')));
+}
+// The directory is the authoritative catalog of registered Thing Descriptions.
+// Each entry shows where it came from (which gateway, a standalone source, or a
+// manual import) and what it can do, and can be inspected, edited, or removed.
+function sourceLabel(d) {
+  const owner = ownerOf(d.id);
+  if (owner) return {text: owner.name, variant: 'success'};
+  if (state.sources?.[d.id]) return {text: sourceName(state.sources[d.id], d.id), variant: ''};
+  return {text: '手动导入', variant: ''};
+}
+function capabilityText(d) {
+  const parts = [];
+  const counts = [[Object.keys(d.properties || {}).length, '属性'], [Object.keys(d.actions || {}).length, '动作'], [Object.keys(d.events || {}).length, '事件']];
+  for (const [n, name] of counts) if (n) parts.push(n + ' ' + name);
+  return parts.join(' · ') || '无能力描述';
 }
 function registryPage(page) {
   const actions = [button('刷新', refresh)];
   if (state.token) actions.push(button('导入 TD', () => edit(null), 'primary'));
-  page.append(header('目录', state.token ? '管理注册记录，不会删除物理设备' : '只读目录 · 未配置管理令牌', actions));
-  if (!state.things.length) { page.append(empty('暂无注册记录')); return; }
-  const card = box('card list');
-  for (const d of [...state.things].sort((a,b) => a.title.localeCompare(b.title, 'zh-CN'))) {
-    const controls = box('toolbar');
-    const owner = ownerOf(d.id);
-    if (owner) controls.append(badge(owner.name + ' · 自动同步'));
-    else if (state.token) controls.append(button('编辑', () => edit(d)), button('删除', () => remove(d), 'danger quiet'));
-    card.append(box('list-row', box('stack compact grow', link(d.title, detailURL(d.id)), el('span', d.id, 'mono muted')), controls));
+  page.append(header('目录', state.things.length + ' 条注册记录' + (state.token ? '' : ' · 只读'), actions));
+  if (!state.things.length) {
+    page.append(empty(state.token ? '暂无注册记录。导入一个 Thing Description，或在来源页同步网关。' : '暂无注册记录'));
+    return;
   }
-  page.append(card);
+  const search = el('input', '', 'input');
+  search.type = 'search';
+  search.placeholder = '搜索名称、ID 或来源';
+  search.setAttribute('aria-label', '搜索注册记录');
+  const list = box('card list');
+  function render() {
+    const needle = search.value.trim().toLowerCase();
+    const rows = [...state.things]
+      .sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'))
+      .filter(d => !needle || [d.title, d.id, sourceLabel(d).text].join(' ').toLowerCase().includes(needle));
+    list.replaceChildren();
+    if (!rows.length) { list.append(empty('没有匹配的记录')); return; }
+    for (const d of rows) {
+      const src = sourceLabel(d);
+      const controls = box('toolbar');
+      if (ownerOf(d.id)) controls.append(badge('自动同步', 'success'));
+      else if (state.token) controls.append(button('编辑', () => edit(d)), button('删除', () => remove(d), 'danger'));
+      list.append(box('list-item registry-row',
+        box('stack compact list-item-content',
+          link(d.title, detailURL(d.id), 'device-link'),
+          box('registry-meta', badge(src.text, src.variant), el('span', capabilityText(d), 'muted'), el('span', d.id, 'mono muted'))),
+        controls));
+    }
+  }
+  search.addEventListener('input', render);
+  page.append(box('toolbar', search), list);
+  render();
 }
 async function remove(d) {
   if (!confirm('删除「' + d.title + '」的注册记录？这不会删除物理设备。')) return;
@@ -621,6 +653,7 @@ function fieldFor(schema, name) {
     read = () => JSON.parse(input.value);
     set = value => { input.value = JSON.stringify(value, null, 2); };
   }
+  input.classList.add('input');
   input.setAttribute('aria-label', name);
   return { input, set, read: () => { if (!input.reportValidity()) throw new Error('请输入有效值'); return read(); } };
 }
@@ -630,6 +663,7 @@ function section(title, content) {
 function adjustmentField(property, slider) {
   const input = el('input');
   input.type = slider ? 'range' : 'color';
+  input.classList.add('input');
   input.setAttribute('aria-label', property.title);
   if (slider) Object.assign(input, property.range);
   return {
@@ -648,10 +682,10 @@ function actionInput(schema, title) {
       const include = el('input');
       include.type = 'checkbox';
       const optional = !required.has(name);
-      const row = el('label', '', 'stack compact');
-      row.append(el('span', text), field.input);
+      const row = el('label', '', 'field');
+      row.append(el('span', text, 'field-label'), field.input);
       if (optional) field.input.disabled = true;
-      const option = el('label', '', 'toolbar muted');
+      const option = el('label', '', 'field-check muted');
       option.append(include, '提供' + text);
       include.addEventListener('change', () => { field.input.disabled = !include.checked; });
       return {name, field, include, optional, node: optional ? box('stack compact', option, row) : row};
@@ -874,9 +908,9 @@ function detailPage(page, thing, signal) {
     }
     advancedBody.append(section('动作',card));
   }
-  const info = box('card list');
+  const info = el('dl', '', 'card key-value');
   for (const [key,val] of [['Thing ID',thing.id],['来源',source || '未绑定'],['类型',Array.isArray(thing['@type']) ? thing['@type'].join(', ') : thing['@type'] || '—'],['描述',thing.description || '—']]) {
-    info.append(box('list-row',el('span',key,'muted'),el('span',val || '—','wrap')));
+    info.append(el('dt', key), el('dd', val || '—'));
   }
   advancedBody.append(section('设备信息',info));
   if (events.length) {
@@ -884,7 +918,7 @@ function detailPage(page, thing, signal) {
     for (const [name,schema] of events) {
       const supported = supportsLive(schema,'subscribeevent');
       const status = badge(supported && enabled ? '待订阅' : '仅定义');
-      card.append(box('list-row',box('stack compact',el('strong',label(name,schema)),el('span',name,'mono muted')),status));
+      card.append(box('list-item',box('stack compact',el('strong',label(name,schema)),el('span',name,'mono muted')),status));
       if (supported && enabled) liveHandlers.set('events:'+name,m=>{
         if (m.status === 'connected') status.textContent = '已订阅';
         else if (m.status === 'disconnected') status.textContent = '订阅中断';
@@ -892,17 +926,17 @@ function detailPage(page, thing, signal) {
           logEmpty.remove();
           const value = name === 'action' && isZigbeeButton(thing) && typeof m.value === 'string'
             ? recordButtonPress(buttonPressKey(thing, source), m.value) : format(m.value, schema.data);
-          log.prepend(box('list-row',box('stack compact grow',el('strong',label(name,schema)),el('span',value,'wrap')),el('time',new Date().toLocaleTimeString('zh-CN',{hour12:false}),'muted')));
+          log.prepend(box('list-item',box('stack compact list-item-content',el('strong',label(name,schema)),el('span',value,'wrap')),el('time',new Date().toLocaleTimeString('zh-CN',{hour12:false}),'muted')));
           while(log.childElementCount > 100) log.lastChild.remove();
         }
       });
     }
     card.append(el('p','仅记录本次打开页面期间收到的事件，断线期间不补发。','muted'));
-    card.append(box('group-head',el('h3','实时记录'),button('清空',()=>{log.replaceChildren(logEmpty);},'quiet')),log);
+    card.append(box('group-head',el('h3','实时记录'),button('清空',()=>{log.replaceChildren(logEmpty);},'ghost')),log);
     advancedBody.append(section('事件',card));
   }
   const raw = el('details','','card');
-  raw.append(el('summary','Thing Description'),el('pre',JSON.stringify(thing,null,2)));
+  raw.append(el('summary','Thing Description'),el('pre',JSON.stringify(thing,null,2),'log td-preview'));
   if (state.token && !ownerOf(thing.id)) raw.append(button('在目录中编辑',()=>edit(thing)));
   else if (ownerOf(thing.id)) raw.append(link('在来源页同步描述','#/sources'));
   advancedBody.append(raw);

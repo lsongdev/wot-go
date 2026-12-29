@@ -208,7 +208,7 @@ func request(t *testing.T, server *httptest.Server, method, path, auth string, v
 func TestRegistryPanel(t *testing.T) {
 	server, plug, sensor := setup(t)
 	page, headers := request(t, server, "GET", "/", "", nil, nil, 200)
-	if !bytes.Contains(page, []byte("/panel.js")) || !strings.Contains(headers.Get("Content-Security-Policy"), "connect-src 'self'") {
+	if !bytes.Contains(page, []byte("/index.js")) || !strings.Contains(headers.Get("Content-Security-Policy"), "connect-src 'self'") {
 		t.Fatal("embedded same-origin panel did not load")
 	}
 	request(t, server, "GET", "/things", "", nil, nil, 401)

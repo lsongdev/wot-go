@@ -1,0 +1,83 @@
+/* The shared library (linked first in index.html) owns tokens and component
+   appearance. This file only arranges the panel-specific views and tunes a
+   few shared components through their custom properties. */
+.app { min-height:100dvh; }
+.app :is(h1,h2,h3,p) { margin:0; overflow-wrap:anywhere; }
+.app h2 { font-size:1rem; }
+.app h3 { font-size:inherit; font-weight:650; }
+.app :is(a,.mono,.list-item-content,.value) { min-width:0; overflow-wrap:anywhere; }
+.error { color:var(--color-danger); }
+
+/* Vertical rhythm: a grid owns the gaps so cards need no document-flow margin. */
+.stack { display:grid; gap:1rem; min-width:0; }
+.stack.compact { gap:.3rem; }
+.stack > .card { --card-margin:0; }
+.app .page-subtitle { margin-top:.25rem; }
+#page { --page-header-margin-bottom:0; }
+
+.sign-in-layout { display:grid; place-items:center; min-height:100dvh; box-sizing:border-box; padding:1rem; }
+.sign-in-card { width:min(100%, 24rem); box-sizing:border-box; --card-margin:0; --alert-margin:0; }
+.sign-in-card h1 { font-size:1.4rem; }
+
+.panel-bar { background:var(--color-surface); border-bottom:1px solid var(--color-border); }
+.panel-bar .navbar { gap:1rem; flex-wrap:wrap; padding-block:.6rem; }
+.panel-bar .navbar nav[aria-label="主导航"] { gap:.9rem; justify-content:flex-start; }
+.panel-bar #account-nav { flex:none; margin-inline-start:auto; }
+.panel-bar a[aria-current="page"] { text-underline-offset:.3em; }
+#panel main { padding-block:clamp(1rem, 4vw, 2.5rem) 4rem; }
+#notice { --alert-margin:0; }
+#page .empty { --empty-border:1px dashed var(--color-border); }
+
+.group-head,.device-head { display:flex; align-items:center; justify-content:space-between; gap:.75rem; }
+.group-head { flex-wrap:wrap; }
+.device-filters { --toolbar-input-width:28rem; }
+.device-group { gap:.6rem; }
+.device-grid { --grid-gap:.75rem; grid-template-columns:repeat(auto-fill,minmax(min(100%, 17rem),1fr)); }
+.device-card { align-content:start; gap:.6rem; }
+.device-card:focus-within { border-color:var(--color-focus); }
+.device-link { color:var(--color-text); font-size:1.08rem; }
+.device-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.4rem; }
+.device-metrics:has(> .metric:nth-child(2):last-child) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.metric { gap:.15rem; padding:.4rem .5rem; background:var(--color-surface-subtle); border-radius:var(--radius-sm); overflow-wrap:anywhere; }
+.metric .muted { font-size:.85em; }
+.metric strong { font-variant-numeric:tabular-nums; }
+.power-toggle { --switch-color-on:var(--color-success); min-height:44px; flex-shrink:0; }
+#device-notifications { inset-block-end:calc(16px + env(safe-area-inset-bottom, 0px)); pointer-events:none; }
+
+.source-grid { display:grid; gap:1rem; grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr)); }
+.source-card { gap:.75rem; align-content:start; }
+.source-stats { display:grid; grid-template-columns:1fr 1fr; gap:.4rem; }
+.source-stats .metric strong { font-size:1.05rem; }
+.registry-row { gap:.75rem; }
+.registry-meta { display:flex; align-items:center; flex-wrap:wrap; gap:.3rem .6rem; }
+
+.card.list { padding:var(--card-padding); }
+.list > .list-item { padding-block:.65rem; }
+.list > .list-item:first-child { padding-block-start:0; }
+.list > .list-item:last-child { padding-block-end:0; }
+.property-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); align-items:center; gap:.75rem; padding:.8rem 0; overflow-wrap:anywhere; }
+.property-row + .property-row,.property-control + .property-control { border-top:1px solid var(--color-border); padding-top:.85rem; }
+.property-row:first-child { padding-top:0; }
+.property-row:last-child { padding-bottom:0; }
+.property-state { display:flex; align-items:baseline; flex-wrap:wrap; gap:.25rem .65rem; }
+.value { font-size:1.12rem; font-variant-numeric:tabular-nums; }
+.property-inputs { justify-content:flex-end; }
+.property-inputs :is(input,select,textarea) { min-width:0; }
+.property-inputs input[type=color] { flex:none; width:3.75rem; height:2.55rem; padding:.25rem; }
+.property-inputs input[type=range] { max-width:18rem; accent-color:var(--color-primary); }
+.action-body,.advanced-body,.td-preview { margin-top:.8rem; }
+summary { cursor:pointer; font-weight:650; }
+.td-preview { --log-height:auto; max-height:28rem; }
+#registry-dialog { --dialog-width:42rem; }
+#registry-dialog textarea { font-family:var(--font-mono, ui-monospace, monospace); }
+
+@media (max-width:680px) {
+  .list-item { flex-wrap:wrap; }
+  .property-row { grid-template-columns:minmax(0,1fr); gap:.45rem; }
+  .property-inputs { justify-content:flex-start; }
+  .property-switch { grid-template-columns:minmax(0,1fr) auto; }
+}
+@media (max-width:520px) {
+  .panel-bar .navbar nav[aria-label="主导航"] { order:1; flex-basis:100%; }
+  .device-filters > .input { max-width:none; flex-basis:100%; }
+}

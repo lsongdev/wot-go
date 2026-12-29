@@ -58,7 +58,7 @@ func TestPrivateHTTP(t *testing.T) {
 		want                                    int
 	}{
 		{name: "panel", path: "/", host: addr, want: 200},
-		{name: "asset", path: "/panel.js", host: addr, want: 200},
+		{name: "asset", path: "/index.js", host: addr, want: 200},
 		{name: "registry", path: "/things", host: addr, origin: "http://" + addr, authorization: "Bearer synthetic-operator", want: 200},
 		{name: "anonymous", path: "/things", host: addr, want: 401},
 		{name: "wrong bearer", path: "/things", host: addr, authorization: "Bearer incorrect", want: 401},

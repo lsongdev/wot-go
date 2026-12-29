@@ -5,56 +5,65 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>WoT Gateway</title>
-  <link rel="stylesheet" href="/panel.css">
-  <link rel="stylesheet" href="/login.css">
-  <script type="module" src="/panel.js"></script>
+  <link rel="stylesheet" href="https://lsong.org/stylesheets/index.css">
+  <link rel="stylesheet" href="/index.css">
+  <script type="module" src="/index.js"></script>
 </head>
-<body>
+<body class="app">
   <div id="session-check" class="sign-in-layout" hidden>
-    <main class="sign-in-card">
-      <p class="sign-in-brand">WoT Gateway</p>
+    <main class="card sign-in-card stack">
+      <p class="eyebrow">WoT Gateway</p>
       <p id="session-message" role="status"></p>
-      <button id="session-retry" type="button" hidden>重试连接</button>
+      <button id="session-retry" class="button" type="button" hidden>重试连接</button>
     </main>
   </div>
   <div id="login" class="sign-in-layout" hidden>
-    <main class="sign-in-card">
-      <p class="sign-in-brand">WoT Gateway</p>
+    <main class="card sign-in-card stack">
+      <p class="eyebrow">WoT Gateway</p>
       <h1>管理面板登录</h1>
-      <p id="login-message" role="status" hidden></p>
-      <form id="login-form" autocomplete="off">
-        <label for="token">管理令牌</label>
-        <input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-        <button id="login-submit" type="submit">登录</button>
+      <p id="login-message" class="alert" role="status" hidden></p>
+      <form id="login-form" class="stack" autocomplete="off">
+        <label class="field"><span class="field-label">管理令牌</span>
+          <input id="token" class="input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+        </label>
+        <button id="login-submit" class="button" type="submit">登录</button>
       </form>
     </main>
   </div>
   <div id="panel" hidden>
-    <header class="navbar container">
-      <a class="navbar-brand" href="#/"><span class="navbar-brand-mark" aria-hidden="true">◆</span><h1>WoT Gateway</h1></a>
-      <nav aria-label="主导航">
-        <a data-nav="devices" href="#/">设备</a>
-        <a data-nav="sources" href="#/sources">来源</a>
-        <a data-nav="registry" href="#/registry">目录</a>
-      </nav>
-      <nav aria-label="账户" id="account-nav" hidden>
-        <button id="logout" type="button">退出</button>
-      </nav>
-    </header>
+    <div class="panel-bar">
+      <header class="navbar container">
+        <a class="navbar-brand" href="#/"><span class="navbar-brand-mark" aria-hidden="true">◆</span><span>WoT Gateway</span></a>
+        <nav aria-label="主导航">
+          <a data-nav="devices" href="#/">设备</a>
+          <a data-nav="sources" href="#/sources">来源</a>
+          <a data-nav="registry" href="#/registry">目录</a>
+        </nav>
+        <nav aria-label="账户" id="account-nav" hidden>
+          <button id="logout" class="button button-ghost button-small" type="button">退出</button>
+        </nav>
+      </header>
+    </div>
     <main class="container stack">
-      <div id="notice" role="status" hidden></div>
+      <div id="notice" class="alert" role="status" hidden></div>
       <section id="page" class="stack" aria-live="polite"></section>
     </main>
   </div>
   <div class="toasts" id="device-notifications" role="status" aria-live="polite" aria-atomic="true"></div>
-  <dialog id="registry-dialog">
-    <form id="registry-form" class="stack">
-      <h2 id="registry-title">导入 Thing Description</h2>
-      <p class="muted">注册仅保存设备描述，不会自动授予控制权限。</p>
-      <label for="description">Thing Description JSON</label>
-      <textarea id="description" rows="14" required spellcheck="false"></textarea>
-      <p id="registry-error" role="alert" hidden></p>
-      <div class="toolbar end"><button type="button" id="cancel-edit">取消</button><button class="primary">保存</button></div>
+  <dialog id="registry-dialog" class="dialog" aria-labelledby="registry-title">
+    <form id="registry-form">
+      <div class="dialog-header"><h2 id="registry-title">导入 Thing Description</h2></div>
+      <div class="dialog-body stack">
+        <p class="muted">注册仅保存设备描述，不会自动授予控制权限。</p>
+        <label class="dialog-field" for="description">Thing Description JSON
+          <textarea id="description" class="input" rows="14" required spellcheck="false"></textarea>
+        </label>
+        <p id="registry-error" class="error" role="alert" hidden></p>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" id="cancel-edit" class="button button-ghost">取消</button>
+        <button class="button button-primary">保存</button>
+      </div>
     </form>
   </dialog>
 </body>
