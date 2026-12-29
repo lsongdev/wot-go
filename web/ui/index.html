@@ -31,19 +31,17 @@
     </main>
   </div>
   <div id="panel" hidden>
-    <div class="panel-bar">
-      <header class="navbar container">
-        <a class="navbar-brand" href="#/"><span class="navbar-brand-mark" aria-hidden="true">◆</span><span>WoT Gateway</span></a>
-        <nav aria-label="主导航">
-          <a data-nav="devices" href="#/">设备</a>
-          <a data-nav="sources" href="#/sources">来源</a>
-          <a data-nav="registry" href="#/registry">目录</a>
-        </nav>
-        <nav aria-label="账户" id="account-nav" hidden>
-          <button id="logout" class="button button-ghost button-small" type="button">退出</button>
-        </nav>
-      </header>
-    </div>
+    <header class="navbar container">
+      <a class="navbar-brand" href="#/"><span class="navbar-brand-mark" aria-hidden="true">◆</span><span>WoT Gateway</span></a>
+      <nav aria-label="主导航">
+        <a data-nav="devices" href="#/">设备</a>
+        <a data-nav="sources" href="#/sources">来源</a>
+        <a data-nav="registry" href="#/registry">目录</a>
+      </nav>
+      <nav aria-label="账户" id="account-nav" hidden>
+        <button id="logout" class="button button-ghost button-small" type="button">退出</button>
+      </nav>
+    </header>
     <main class="container stack">
       <div id="notice" class="alert" role="status" hidden></div>
       <section id="page" class="stack" aria-live="polite"></section>

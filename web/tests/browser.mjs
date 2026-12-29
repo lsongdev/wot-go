@@ -59,7 +59,7 @@ const devices = [light, thermometer, door, repellent, unavailable, boundOnly, un
 const values = {'s2-p1':false,'s2-p2':42,'s2-p3':15894204,'s2-p4':3500,temperature:14.8,humidity:20,battery:100,contact:true,motion:true,occupancy:false,'s7-p1':true,'s7-p2':68,mode:false};
 const readCounts = new Map(), writes = [], actions = [];
 let synced = false, active = 0, maxActive = 0, trackReads = false, failWrite = '', failRead = '';
-let powerWriteGate;
+let powerWriteGate, pendingPower;
 const streams = new Map();
 const publish = (msg, id = light.id) => {
   for (const [stream, deviceID] of streams) if (deviceID === id) stream.write('data: '+JSON.stringify(msg)+'\n\n');
@@ -107,6 +107,10 @@ const server = createServer(async (req, res) => {
       await new Promise(resolve => setTimeout(resolve, 35));
       if (tracked) active--;
       if (id === unavailable.id || name === failRead) return json(res,{error:'读数暂不可用'},502);
+      if (name === 's2-p1' && pendingPower && pendingPower.staleReads-- === 0) {
+        values[name] = pendingPower.value;
+        pendingPower = undefined;
+      }
       if (Object.hasOwn(values,name)) return json(res,{value:values[name]});
     }
     if (kind === 'properties' && req.method === 'PUT') {
@@ -114,7 +118,8 @@ const server = createServer(async (req, res) => {
       writes.push([id,name,value]);
       if (name === 's2-p1' && powerWriteGate) await powerWriteGate;
       if (name === failWrite || name === 'temperature') return json(res,{error:'设备拒绝写入'},422);
-      values[name] = value;
+      if (name === 's2-p1') pendingPower = {value, staleReads: 2};
+      else values[name] = value;
       res.writeHead(204);
       return res.end();
     }
@@ -236,7 +241,12 @@ try {
   assert.ok([...streams.values()].every(id => buttons.some(button => button.id === id)));
   assert.equal(readCounts.has(distant.id),false,'below-fold cards stay unread');
   assert.equal(await page.locator('#panel main').evaluate(el=>getComputedStyle(el).paddingInlineStart),'16px');
-  assert.equal(await page.locator('.navbar').evaluate(el=>getComputedStyle(el).minHeight),'48px');
+  const layout = await page.evaluate(() => {
+    const navbar = getComputedStyle(document.querySelector('.navbar.container'));
+    const main = getComputedStyle(document.querySelector('#panel main.container'));
+    return [navbar.minHeight, navbar.paddingTop, main.paddingBlockStart, main.paddingBlockEnd];
+  });
+  assert.deepEqual(layout,['48px','20px','24px','64px']);
   await screenshot('mobile-devices');
   await search('卧室');
   await page.getByText('14.8 °C',{exact:true}).waitFor();
@@ -289,6 +299,12 @@ try {
   assert.equal(await page.getByText('Count',{exact:true}).count(),1,'action parameters live only in their action form');
   assert.equal(await page.getByText('Count',{exact:true}).isVisible(),false);
   await screenshot('mobile-light');
+  await toggle.click();
+  await page.locator('[role="switch"]:enabled:not(:checked)').waitFor();
+  assert.deepEqual(writes.shift(),[light.id,'s2-p1',false]);
+  await toggle.click();
+  await page.locator('[role="switch"]:enabled:checked').waitFor();
+  assert.deepEqual(writes.shift(),[light.id,'s2-p1',true]);
   const brightness = propertyRow('亮度');
   await brightness.getByRole('slider').fill('70');
   await brightness.getByRole('slider').fill('75');

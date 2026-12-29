@@ -51,6 +51,19 @@ function readProperty(thing, property, signal, visible = () => true) {
     drainReads();
   });
 }
+// An accepted write can be followed by stale cloud reads. Retry reads only,
+// never the write, and stop as soon as a read or live update confirms the target.
+async function confirmPower(target, current, read, signal) {
+  for (const pause of [0, 300, 600, 1100, 1800, 2600]) {
+    if (signal.aborted) return false;
+    if (current() === target) return true;
+    if (pause) await delay(pause, signal);
+    if (signal.aborted) return false;
+    if (current() === target) return true;
+    await read();
+  }
+  return !signal.aborted && current() === target;
+}
 function powerSwitch(label, run) {
   const input = el('input');
   input.type = 'checkbox';
@@ -211,7 +224,7 @@ async function refresh(silent = false) {
     if (session !== state.session) return;
     state.things = data;
     await loadSources();
-    if (session !== state.session) return;
+    if (session !== state.session || (silent === true && pendingWrites.size)) return;
     if (silent !== true || state.sources === null) notice(state.sources === null ? '未能读取来源配置。' : '', state.sources === null);
     route();
   } catch (e) {
@@ -234,7 +247,9 @@ function route() {
   state.route = { section, id };
   for (const a of $$('[data-nav]')) {
     a.classList.toggle('active', a.dataset.nav === section);
-    if (a.dataset.nav === section) a.setAttribute('aria-current', 'page');
+    const current = a.dataset.nav === section;
+    a.classList.toggle('active', current);
+    if (current) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
   const page = $('page');
@@ -421,20 +436,24 @@ function deviceCard(thing, origin, signal, pageSignal) {
 
   async function changePower() {
     if (busy || !enabled || signal.aborted || power === undefined || pendingWrites.has(quickKey)) return;
-    if (Date.now() - powerTime >= 15000 || readings.get(quickKey)?.value !== power) {
-      toggle.update(power, true);
-      deviceFeedback(thing.title + '：正在重新读取开关。请确认状态后再操作。');
-      await load(quick, showPower, true);
-      return;
-    }
+    const target = !power;
+    const needsRefresh = Date.now() - powerTime >= 15000 || readings.get(quickKey)?.value !== power;
     busy = true;
     pendingWrites.add(quickKey);
     toggle.update(power, true, true);
     try {
-      await request(propertyURL(thing, quick), {method: 'PUT', body: !power, signal: pageSignal});
+      if (needsRefresh) {
+        await load(quick, showPower, true);
+        if (signal.aborted || power === target) return;
+        if (power === undefined) {
+          deviceFeedback(thing.title + '：无法读取当前开关状态。', true);
+          return;
+        }
+      }
+      await request(propertyURL(thing, quick), {method: 'PUT', body: target, signal: pageSignal});
       readings.delete(quickKey);
-      await load(quick, showPower, true);
-      if (!signal.aborted && power === undefined) deviceFeedback(thing.title + '：已提交，但未能确认状态。');
+      const settled = await confirmPower(target, () => power, () => load(quick, showPower, true), signal);
+      if (!signal.aborted && !settled) deviceFeedback(thing.title + '：命令已发送，设备尚未回报新状态。');
     } catch (e) {
       if (!signal.aborted) deviceFeedback(thing.title + '写入失败：' + e.message, true);
     } finally {
@@ -802,10 +821,11 @@ function detailPage(page, thing, signal) {
         if (signal.aborted) return;
         dirty = false;
         readings.delete(key);
-        if (readable) await read(true);
         if (toggle) {
-          if (!valid) deviceFeedback(thing.title + '：已提交，但未能确认状态。');
+          const settled = await confirmPower(payload, () => valid ? confirmed : undefined, () => read(true), signal);
+          if (!signal.aborted && !settled) deviceFeedback(thing.title + '：命令已发送，设备尚未回报新状态。');
         } else {
+          if (readable) await read(true);
           msg(status, readable && !valid ? '写入已提交，无法确认当前状态。' : readable ? '状态已刷新' : '写入请求成功');
         }
       } catch (e) {
@@ -1000,7 +1020,7 @@ $('registry-form').addEventListener('submit',async e=>{
 });
 login(storedToken(), true);
 setInterval(() => {
-  if ($('panel').hidden || document.hidden || $('registry-dialog').open ||
+  if ($('panel').hidden || document.hidden || pendingWrites.size || $('registry-dialog').open ||
       state.route?.id || document.activeElement?.matches('input,textarea,select,button')) return;
   refresh(true);
 }, 15000);
