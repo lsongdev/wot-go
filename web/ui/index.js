@@ -1,7 +1,10 @@
 import { label, sourceName, format, supports, filterThings, groups, supportsLive, deviceProperties, propertyValue, rgbHex, rgbNumber, isZigbeeButton, buttonActionText } from './model.mjs';
 import { readLive, delay } from './live.mjs';
 
-import { byID as $, $$, el, box, button, link, badge, empty, msg, pageHeader as header } from './components.mjs';
+import {
+  byID as $, el, box, button, link, badge, empty, msg,
+  deviceFeedback, mountSession, pageAction, pageHeader, panelAlert, powerSwitch, showNavigation,
+} from './components.mjs';
 
 // The shared stylesheet follows prefers-color-scheme on its own, so the panel
 // sets no data-theme and inherits the system light/dark palette.
@@ -64,43 +67,7 @@ async function confirmPower(target, current, read, signal) {
   }
   return !signal.aborted && current() === target;
 }
-function powerSwitch(label, run) {
-  const input = el('input');
-  input.type = 'checkbox';
-  input.setAttribute('role', 'switch');
-  input.setAttribute('aria-label', label);
-  const status = el('span', '状态未知', 'muted');
-  status.setAttribute('role', 'status');
-  const view = el('label', '', 'switch power-toggle');
-  view.append(input, status);
-  input.addEventListener('click', event => {
-    // Keep the thumb on the confirmed value until the device acknowledges it.
-    event.preventDefault();
-    run();
-  });
-  return {
-    view,
-    update(value, disabled, busy = false) {
-      const known = typeof value === 'boolean';
-      input.checked = value === true;
-      input.disabled = disabled || busy || !known;
-      input.setAttribute('aria-busy', String(busy));
-      if (busy) input.setAttribute('aria-description', '正在写入…');
-      else input.removeAttribute('aria-description');
-      status.hidden = known || busy;
-    },
-  };
-}
-const notice = (text, error = false) => msg($('notice'), text, error);
-let feedbackTimer;
-function deviceFeedback(text, danger = false) {
-  const host = $('device-notifications');
-  clearTimeout(feedbackTimer);
-  host.replaceChildren();
-  if (!text) return;
-  host.append(el('div', text, danger ? 'toast toast-danger' : 'toast'));
-  feedbackTimer = setTimeout(() => host.replaceChildren(), 6000);
-}
+const notice = (text, error = false) => panelAlert('notice', text, error);
 
 const detailURL = id => '#/devices/' + encodeURIComponent(id);
 const apiURL = id => '/api/things/' + encodeURIComponent(id);
@@ -156,22 +123,24 @@ function showLogin(text = '') {
   rememberToken('');
   $('registry-dialog').close();
   $('description').value = '';
-  $('page').replaceChildren();
+  $('page-content').replaceChildren();
   deviceFeedback('');
   $('panel').hidden = true;
   $('session-check').hidden = true;
   $('login').hidden = false;
   $('login-submit').disabled = false;
   $('token').value = '';
-  msg($('login-message'), text, Boolean(text));
+  panelAlert('login-message', text, Boolean(text));
   $('token').focus();
 }
 async function login(credential, restoring = false) {
-  const status = $(restoring ? 'session-message' : 'login-message');
+  const message = (text, error = false) => restoring
+    ? msg($('session-message'), text, error)
+    : panelAlert('login-message', text, error);
   const retry = $('session-retry');
   $('login-submit').disabled = true;
   retry.hidden = true;
-  if (!restoring || !$('session-check').hidden) msg(status, restoring ? '正在重新连接…' : '正在登录…');
+  if (!restoring || !$('session-check').hidden) message(restoring ? '正在重新连接…' : '正在登录…');
   try {
     const { data } = await request('/things', { credential });
     if (!Array.isArray(data)) throw new Error('目录响应无效');
@@ -183,14 +152,13 @@ async function login(credential, restoring = false) {
     $('login').hidden = true;
     $('session-check').hidden = true;
     $('panel').hidden = false;
-    $('account-nav').hidden = !credential;
     await loadSources();
     route();
   } catch (e) {
     if (e.status === 401) {
       showLogin(credential ? (restoring ? '登录已失效，请重新登录。' : '管理令牌无效，请重试。') : '');
     } else {
-      msg(status, '无法连接注册中心，请重试。', true);
+      message('无法连接注册中心，请重试。', true);
       if (restoring) {
         $('session-check').hidden = false;
         retry.hidden = false;
@@ -245,28 +213,22 @@ function route() {
     try { id = decodeURIComponent(raw.split('/').slice(2).join('/')); } catch { /* invalid route */ }
   }
   state.route = { section, id };
-  for (const a of $$('[data-nav]')) {
-    a.classList.toggle('active', a.dataset.nav === section);
-    const current = a.dataset.nav === section;
-    a.classList.toggle('active', current);
-    if (current) a.setAttribute('aria-current', 'page');
-    else a.removeAttribute('aria-current');
-  }
-  const page = $('page');
+  showNavigation(section, state.token ? () => showLogin() : undefined);
+  const page = $('page-content');
   page.replaceChildren();
   if (section === 'sources') sourcesPage(page);
   else if (section === 'registry') registryPage(page);
   else if (id) {
     const thing = state.things.find(d => d.id === id);
     if (thing) detailPage(page, thing, pageScope.signal);
-    else page.append(header('设备不存在', '该设备尚未注册或已被移除。', [button('刷新', refresh)], true));
+    else pageHeader('设备不存在', '该设备尚未注册或已被移除。', pageAction('刷新', () => refresh()), true);
   } else devicesPage(page);
 }
 function devicesPage(page) {
-  page.append(header('设备', state.things.length + ' 台设备', [button('刷新', () => {
+  pageHeader('设备', state.things.length + ' 台设备', pageAction('刷新', () => {
     readings.clear();
     refresh();
-  })]));
+  }));
   const search = el('input', '', 'input');
   search.type = 'search';
   search.placeholder = '搜索名称、能力或来源';
@@ -425,7 +387,7 @@ function deviceCard(thing, origin, signal, pageSignal) {
     });
   }
   let visible = false, busy = false, power, powerTime = 0;
-  const toggle = quick ? powerSwitch(thing.title + '开关', changePower) : null;
+  const toggle = quick ? powerSwitch(thing.title + '开关', changePower, signal) : null;
   const quickKey = quick && readingKey(thing, quick);
 
   function showPower(value, time = 0) {
@@ -527,7 +489,7 @@ function statBox(value, caption) {
 // health of those inputs — how many devices each provides and when it last
 // synced. The devices themselves, with their descriptions, live in the directory.
 function sourcesPage(page) {
-  page.append(header('来源', '设备从这些受信任的接入点同步而来', [button('刷新', refresh)]));
+  pageHeader('来源', '设备从这些受信任的接入点同步而来', pageAction('刷新', () => refresh()));
   if (state.sources === null) { page.append(empty('无法读取来源配置，请刷新。')); return; }
   const grid = box('source-grid');
   for (const gateway of state.gateways) {
@@ -593,9 +555,9 @@ function capabilityText(d) {
   return parts.join(' · ') || '无能力描述';
 }
 function registryPage(page) {
-  const actions = [button('刷新', refresh)];
-  if (state.token) actions.push(button('导入 TD', () => edit(null), 'primary'));
-  page.append(header('目录', state.things.length + ' 条注册记录' + (state.token ? '' : ' · 只读'), actions));
+  const actions = [pageAction('刷新', () => refresh())];
+  if (state.token) actions.push(pageAction('导入 TD', () => edit(null), { variant: 'primary' }));
+  pageHeader('目录', state.things.length + ' 条注册记录' + (state.token ? '' : ' · 只读'), actions);
   if (!state.things.length) {
     page.append(empty(state.token ? '暂无注册记录。导入一个 Thing Description，或在来源页同步网关。' : '暂无注册记录'));
     return;
@@ -739,9 +701,8 @@ function detailPage(page, thing, signal) {
   async function loadAll() {
     await Promise.all([...commonLoaders, ...(advanced.open ? advancedLoaders : [])].map(read => read()));
   }
-  const refreshButton = button('刷新状态', loadAll);
-  refreshButton.disabled = !enabled;
-  page.append(header(thing.title, sourceName(source, thing.id), [refreshButton], true));
+  pageHeader(thing.title, sourceName(source, thing.id),
+    pageAction('刷新状态', loadAll, { disabled: !enabled }), true);
   if (!enabled) page.append(box('card muted', el('span', '当前仅显示 TD 中的能力。')));
   for (const property of properties) {
     const {name, schema, title, readable, writable} = property;
@@ -845,7 +806,7 @@ function detailPage(page, thing, signal) {
       }
     }
     if (immediate) {
-      toggle = powerSwitch(title, () => write(() => !confirmed));
+      toggle = powerSwitch(title, () => write(() => !confirmed), signal);
       syncControls();
       inputs.append(toggle.view);
     } else if (writable) {
@@ -997,8 +958,8 @@ function detailPage(page, thing, signal) {
     })();
   }
 }
+mountSession();
 $('login-form').addEventListener('submit',e=>{e.preventDefault();login($('token').value);});
-$('logout').addEventListener('click',()=>showLogin());
 $('session-retry').addEventListener('click',()=>login(storedToken(), true));
 $('cancel-edit').addEventListener('click',()=>$('registry-dialog').close());
 window.addEventListener('hashchange', () => { notice(''); route(); });

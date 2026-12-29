@@ -190,6 +190,8 @@ try {
   await page.getByLabel('管理令牌').fill('fixture');
   await page.getByRole('button',{name:'登录',exact:true}).click();
   await nav('来源');
+  assert.equal(await page.getByRole('navigation',{name:'主导航'}).getByRole('link',{name:'来源',exact:true})
+    .getAttribute('aria-current'),'page');
   await page.getByText('尚未同步',{exact:true}).waitFor();
   await page.getByRole('button',{name:'同步设备'}).click();
   await page.getByText('同步完成：'+devices.length+' 个设备，移除 0 个').waitFor();
@@ -294,6 +296,9 @@ try {
   await device(light.title).getByRole('link').click();
   const toggle = page.getByRole('switch',{name:'开关',exact:true});
   await page.locator('[role="switch"]:checked').waitFor();
+  const detailHeader = page.locator('.page-header');
+  await detailHeader.getByRole('heading',{name:light.title,exact:true}).waitFor();
+  assert.equal(await detailHeader.getByRole('link',{name:'设备',exact:true}).getAttribute('href'),'#/');
   await page.getByText('#F286BC',{exact:true}).waitFor();
   await page.getByText('3500 K',{exact:true}).waitFor();
   assert.equal(await page.getByText('Count',{exact:true}).count(),1,'action parameters live only in their action form');

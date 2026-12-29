@@ -10,44 +10,18 @@
   <script type="module" src="/index.js"></script>
 </head>
 <body class="app">
-  <div id="session-check" class="sign-in-layout" hidden>
-    <main class="card sign-in-card stack">
-      <p class="eyebrow">WoT Gateway</p>
-      <p id="session-message" role="status"></p>
-      <button id="session-retry" class="button" type="button" hidden>重试连接</button>
-    </main>
-  </div>
-  <div id="login" class="sign-in-layout" hidden>
-    <main class="card sign-in-card stack">
-      <p class="eyebrow">WoT Gateway</p>
-      <h1>管理面板登录</h1>
-      <p id="login-message" class="alert" role="status" hidden></p>
-      <form id="login-form" class="stack" autocomplete="off">
-        <label class="field"><span class="field-label">管理令牌</span>
-          <input id="token" class="input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-        </label>
-        <button id="login-submit" class="button" type="submit">登录</button>
-      </form>
-    </main>
-  </div>
+  <div id="session"></div>
   <div id="panel" hidden>
-    <header class="navbar container">
-      <a class="navbar-brand" href="#/"><span class="navbar-brand-mark" aria-hidden="true">◆</span><span>WoT Gateway</span></a>
-      <nav aria-label="主导航">
-        <a data-nav="devices" href="#/">设备</a>
-        <a data-nav="sources" href="#/sources">来源</a>
-        <a data-nav="registry" href="#/registry">目录</a>
-      </nav>
-      <nav aria-label="账户" id="account-nav" hidden>
-        <button id="logout" class="button button-ghost button-small" type="button">退出</button>
-      </nav>
-    </header>
+    <div id="panel-navbar"></div>
     <main class="container stack">
-      <div id="notice" class="alert" role="status" hidden></div>
-      <section id="page" class="stack" aria-live="polite"></section>
+      <div id="notice"></div>
+      <section id="page" class="stack" aria-live="polite">
+        <div id="page-heading"></div>
+        <div id="page-content" class="stack"></div>
+      </section>
     </main>
   </div>
-  <div class="toasts" id="device-notifications" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div id="device-notifications"></div>
   <dialog id="registry-dialog" class="dialog" aria-labelledby="registry-title">
     <form id="registry-form">
       <div class="dialog-header"><h2 id="registry-title">导入 Thing Description</h2></div>
